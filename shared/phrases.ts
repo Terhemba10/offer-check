@@ -14,7 +14,7 @@ const RULES: [FlagKind, string, RegExp][] = [
   ['payment', 'Asks for a fee', /\b(?:(?:registration|processing|application|training|placement|onboarding|verification|clearance|medical|visa|insurance|administrat(?:ive|ion)|security|refundable|exam(?:ination)?|screening|work permit|work)\s+){1,3}(?:fee|charge|deposit|payment)s?\b/gi],
   ['payment', 'Requires a paid medical, training or visa step', /\bpaid\s+(?:medical|training|visa)\s+(?:test|exam(?:ination)?|screening|fee|charge|process|service)\b/gi],
   ['payment', 'Asks you to pay for medical, training or visa steps', /\bpay\s+for\s+(?:the\s+|your\s+)?(?:medical|training|visa)(?:\s+(?:test|exam(?:ination)?|screening|fee|charge|process|service))?\b/gi],
-  ['payment', 'Asks you to send a currency amount', /\b(?:send|pay|transfer|deposit|remit)\s+(?:(?:[$£€₦₹]|AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC)\s?\d[\d,.]*|\d[\d,.]*\s*(?:AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC))\s+(?:for|towards)\b/gi],
+  ['payment', 'Asks you to send a currency amount', /\b(?:send|pay|transfer|deposit|remit)\s+(?:(?:[$£€₦₹]|AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC)\s?\d[\d,.]*|\d[\d,.]*\s*(?:AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC))\s+(?:for|towards)\s+[^.!?\n,;]{1,80}/gi],
   ['payment', 'Asks you to pay', /\b(?:pay|send|transfer|deposit|remit)\s+(?:us\s+|me\s+)?(?:(?:a|an|the)\s+)?(?:(?:sum|amount|fee)\s+of\s+)?(?:(?:[$£€₦₹]|AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC)\s?\d[\d,.]*|\d[\d,.]*\s*(?:AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR|USDT|USDC)|money\b|(?:a |the )?(?:fee|deposit)\b)/gi],
   ['payment', 'Asks you to buy equipment', /\b(?:purchase|buy|pay for)\s+(?:your\s+|the\s+|a\s+)?(?:(?:work|office|training)\s+)?(?:equipment|laptop|software|starter kit|kit|materials|uniform)\b/gi],
   ['payment', 'Requests use of your bank account', /\b(?:your|personal)\s+(?:personal\s+)?bank account\s+(?:is\s+)?(?:needed|required|necessary|must be used)\b/gi],
@@ -43,9 +43,9 @@ const EMPLOYER_PAYS = /\b(?:we|company|employer)\s+(?:will\s+|would\s+|can\s+)?$
 const sentences = (text: string) => text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 
 export function findFlags(text: string): Flag[] {
-  const found: Flag[] = [];
+  const found: { flag: Flag; sentenceIndex: number; start: number; end: number }[] = [];
   const seen = new Set<string>();
-  for (const sentence of sentences(text.replace(/[\u2018\u2019]/g, "'"))) {
+  for (const [sentenceIndex, sentence] of sentences(text.replace(/[\u2018\u2019]/g, "'")).entries()) {
     for (const [kind, label, pattern] of RULES) {
       for (const match of sentence.matchAll(pattern)) {
         const phrase = match[0];
@@ -56,9 +56,20 @@ export function findFlags(text: string): Flag[] {
         const key = `${label}|${phrase.toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        found.push({ kind, label, phrase, sentence: sentence.slice(0, 300) });
+        const start = match.index ?? 0;
+        const end = start + phrase.length;
+        const overlaps = found.some((entry) =>
+          entry.sentenceIndex === sentenceIndex
+          && entry.flag.kind === kind
+          && start < entry.end
+          && entry.start < end);
+        if (overlaps) continue;
+        found.push({
+          flag: { kind, label, phrase, sentence: sentence.slice(0, 300) },
+          sentenceIndex, start, end,
+        });
       }
     }
   }
-  return found.slice(0, 20);
+  return found.slice(0, 20).map(({ flag }) => flag);
 }

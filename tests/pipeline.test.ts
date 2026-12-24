@@ -75,8 +75,25 @@ describe('1. extract', () => {
     ['The candidate was selected as Data Entry Clerk and will start soon.', 'Data Entry Clerk'],
     ['I was hired as Cloud Support Engineer by Canonical.', 'Cloud Support Engineer'],
     ['Your application for Warehouse Supervisor is approved.', 'Warehouse Supervisor'],
+    ['Telecom Engineer - Offshore at AXO. A new job matching your alert...', 'Telecom Engineer - Offshore'],
+    ['Telecom Engineer – Offshore at AXO. A new job matching your alert...', 'Telecom Engineer – Offshore'],
+    ['We received your application for Full Stack Engineer (Python / React) at Intelligence Experts.', 'Full Stack Engineer (Python / React)'],
+    ['Job Application: Software Developer - AI and Automation. Thanks for your email', 'Software Developer - AI and Automation'],
+    ['Administrative Assistant - Arabic Speaker at Step In Property. We are hiring', 'Administrative Assistant - Arabic Speaker'],
   ])('extracts a title after selected/hired as: %s', (text, expected) => {
     expect(extract(text).jobTitle).toBe(expected);
+  });
+
+  it.each([
+    'Meet us at Google',
+    'Thank you for your time at Toast',
+  ])('does not extract a title from an ordinary sentence: %s', (text) => {
+    expect(extract(text).jobTitle).toBeNull();
+  });
+
+  it('prefers an explicit hiring company over a joined project name', () => {
+    const info = extract('Join UHRS TTS Graders - Arabic (Qatar) Project. OneForma is looking for native speakers');
+    expect(info.company).toBe('OneForma');
   });
 
   it('prefers what the user corrected', () => {
@@ -286,6 +303,16 @@ describe('5. red flags', () => {
     'Pay for your training before starting.',
     'Pay for your visa before starting.',
   ])('flags: %s', (text) => expect(findFlags(text).length).toBeGreaterThan(0));
+
+  it('keeps one money item for overlapping amount and purpose matches in both steps', async () => {
+    const text = 'Send AED 450 for the medical test';
+    const info = extract(text);
+    expect(info.moneyRequests).toHaveLength(1);
+    expect(findFlags(text).filter((flag) => flag.kind === 'payment')).toHaveLength(1);
+    const output = await redFlags({ text, info, signal });
+    expect(output.evidence).toHaveLength(1);
+    expect(output.evidence[0]?.label).toContain('Asks you to send a currency amount');
+  });
 
   it.each([
     ['fee', 'Please pay a registration fee of $50 to secure this job.', 'hr@acme.com', 'https://acme.com/'],

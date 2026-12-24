@@ -23,9 +23,9 @@ const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"'()\[\]]+/gi;
 const NAME = String.raw`([A-Z][A-Za-z0-9&'\-]*(?:[ \t]+(?:[A-Z&][A-Za-z0-9&'\-]*|of|and)){0,4})`;
 const COMPANY_PATTERNS = [
   new RegExp(String.raw`(?:^|\n)\s*(?:Company|Employer|Organi[sz]ation)\s*(?:Name)?\s*:\s*${NAME}`),
+  new RegExp(String.raw`${NAME}\s+is\s+(?:currently\s+)?(?:hiring|recruiting|looking for)\b`),
   new RegExp(String.raw`\b(?:[Pp]osition|[Rr]ole|[Jj]ob|[Ii]nternship|[Vv]acancy)\b[^.\n]{0,50}?\b(?:at|with)\s+${NAME}`),
   new RegExp(String.raw`\b(?:on behalf of|[Ww]elcome to|[Jj]oin(?:ing)?|[Oo]ffer (?:of employment )?from)\s+${NAME}`),
-  new RegExp(String.raw`${NAME}\s+is\s+(?:currently\s+)?(?:hiring|recruiting|looking for)\b`),
   new RegExp(String.raw`\b(?:[Ff]rom|[Aa]t|[Ww]ith)\s+${NAME}(?=[,.]|\s+(?:HR|Recruitment|Recruiting|Talent|Human Resources)\b)`),
   new RegExp(String.raw`\n\s*${NAME}\s+(?:HR|Recruitment|Recruiting|Talent(?: Acquisition)?|Human Resources)(?:\s+(?:Team|Department))?\s*(?=\n|$)`),
 ];
@@ -34,7 +34,8 @@ const NOT_A_COMPANY = /^(?:the|our|your|a|an|this|we|i|dear|hello|hi|home|telegr
 const TITLE_PATTERNS = [
   /^[ \t]*([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+[A-Za-z][A-Za-z0-9/&+-]*){0,5}?)(?:[ \t]+\([^)\r\n]{1,80}\))?[ \t]+[Pp]osition[ \t]+[Aa]t[ \t]+[A-Z]/,
   /^[ \t]*([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+[A-Za-z][A-Za-z0-9/&+-]*){0,5}?)[ \t]+\([^)\r\n]{1,80}\)[ \t]+[Aa]t[ \t]+[A-Z]/,
-  /\bapplication\s+for\s+(?:the\s+)?([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+[A-Z][A-Za-z0-9/&+-]*){0,5}?)(?=\s+(?:is\s+)?(?:approved|accepted|successful|position|role|job)\b|[.,;:!?\n]|$)/i,
+  /^[ \t]*([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+(?:[A-Z][A-Za-z0-9/&+-]*|of|and|for|to|in|the)|[ \t]*[-–][ \t]*[A-Z][A-Za-z0-9/&+-]*){1,7})[ \t]+at[ \t]+[A-Z]/,
+  /\b[Aa]pplication\s+for\s+(?:the\s+)?([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+(?:[A-Z][A-Za-z0-9/&+-]*|of|and|for|to|in|the)){0,5}(?:[ \t]*\([^()\r\n]{1,80}\))?)(?=\s+(?:[Aa]t|[Ii]s\s+(?:[Aa]pproved|[Aa]ccepted|[Ss]uccessful)|[Pp]osition|[Rr]ole|[Jj]ob)\b|[.,;:!?\n]|$)/,
   /\b(?:[Ss]elected|[Hh]ired)\s+[Aa]s\s+(?:[Aa]n?\s+)?([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+(?:[A-Z][A-Za-z0-9/&+-]*|(?:of|and|for|to|in|the)[ \t]+[A-Z][A-Za-z0-9/&+-]*)){0,5})(?=\s+(?:at|by|with|for)\b|[.,;:!?\n]|$|\s+[a-z])/,
   /\b(?:position|role|post|job) of (?:an? |the )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)(?=\s+(?:at|with|in|for|from)\b|[.,;:!\n(]|$)/,
   /\b(?:for|as) (?:the |an? |our )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)\s+(?:position|role|job|vacancy|opening|internship)\b/,
@@ -54,7 +55,7 @@ const firstMatch = (patterns: RegExp[], text: string, accept: (v: string) => boo
 const stripTrailingCompany = (title: string | null): string | null =>
   title?.replace(/^(.+)[ \t]+at[ \t]+.+$/i, '$1').trim() || null;
 
-const LABELLED_TITLE = /\b(?:Job\s+Title|Position|Role|Vacancy|Designation)\s*:\s*/iu;
+const LABELLED_TITLE = /\b(?:Job\s+(?:Title|Application)|Position|Role|Vacancy|Designation)\s*:\s*/iu;
 const ABBREVIATIONS = new Set(['dr', 'jr', 'sr', 'prof', 'assoc', 'asst', 'mgr', 'eng']);
 
 function labelledTitle(text: string): string | null {
