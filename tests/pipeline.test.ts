@@ -45,6 +45,21 @@ describe('1. extract', () => {
     expect(info.jobTitle).toBe('Data Entry Clerk');
   });
 
+  it.each([
+    ['Cloud Support Engineer Position at Canonical,', 'Cloud Support Engineer'],
+    ['HR Analyst (note) at Qatar Energy,', 'HR Analyst'],
+    ['Data Entry Clerk (remote) Position at Acme Corp.', 'Data Entry Clerk'],
+  ])('extracts a title from a message opening: %s', (text, expected) => {
+    expect(extract(text).jobTitle).toBe(expected);
+  });
+
+  it.each([
+    ['The candidate was selected as Data Entry Clerk and will start soon.', 'Data Entry Clerk'],
+    ['I was hired as Cloud Support Engineer by Canonical.', 'Cloud Support Engineer'],
+  ])('extracts a title after selected/hired as: %s', (text, expected) => {
+    expect(extract(text).jobTitle).toBe(expected);
+  });
+
   it('prefers what the user corrected', () => {
     const info = extract(MESSAGE, { company: 'Initech', website: 'https://initech.com/', senderEmail: 'a@initech.com' });
     expect(info).toMatchObject({ company: 'Initech', websiteSource: 'you', senderDomain: 'initech.com' });
@@ -71,6 +86,28 @@ describe('2. sender domain', () => {
     expect(out.outcome).toBe(outcome);
     expect(out.summary).toMatch(summary);
   });
+
+  it.each([
+    'ashbyhq.com', 'greenhouse.io', 'greenhouse-mail.io', 'lever.co', 'workablemail.com', 'workable.com',
+    'smartrecruiters.com', 'myworkday.com', 'icims.com', 'successfactors.com', 'bamboohr.com', 'jobvite.com',
+    'teamtailor-mail.com', 'indeed.com', 'linkedin.com', 'bayt.com', 'naukrigulf.com', 'wellfound.com',
+  ])('does not warn when the sender uses the hiring platform %s', (sender) => {
+    const out = checkSenderDomain(sender, 'https://sophos.com/', 'you');
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.output.summary).toMatch(/sent through a hiring platform/i);
+    expect(out.output.summary).toMatch(/confirm the vacancy on the employer's own site/i);
+  });
+
+  it('does not exempt lookalikes of a hiring platform', () => {
+    const out = checkSenderDomain('ashbyhq.com.evil.test', 'https://sophos.com/', 'you');
+    expect(out.output.outcome).toBe('warning');
+    expect(out.output.summary).toMatch(/does not match/i);
+  });
+
+  it('recognizes a hiring platform subdomain by its registrable domain', () => {
+    expect(checkSenderDomain('notifications.ashbyhq.com', 'https://sophos.com/', 'you').output.outcome)
+      .toBe('unverified');
+  });
 });
 
 describe('3. domain age', () => {
@@ -89,8 +126,41 @@ describe('3. domain age', () => {
     expect(out.output.outcome).toBe('unverified');
     expect(out.evidence[0]!.label).toContain('does not offer RDAP');
   });
-  it('fails (to be retried) when the registry errors', async () => {
-    await expect(run(rdap('1999-01-01', 503))).rejects.toThrow('503');
+
+  it('warns when a supported registry returns no record for the sender domain', async () => {
+    const lookup: SafeFetch = async (url) => {
+      if (url === 'https://data.iana.org/rdap/dns.json') {
+        return { status: 200, url, body: JSON.stringify({ services: [[['com'], ['https://rdap.test/']]] }), contentType: 'application/json' };
+      }
+      if (url.endsWith('/domain/unregistered.com')) {
+        return { status: 404, url, body: '', contentType: 'application/json' };
+      }
+      return { status: 200, url, body: JSON.stringify({ events: [{ eventAction: 'registration', eventDate: '1999-01-01' }] }), contentType: 'application/json' };
+    };
+    const out = await createDomainAge(lookup, now)(ctx('hello', {
+      website: 'https://acme.com/', senderEmail: 'recruiter@unregistered.com',
+    }));
+    expect(out.output.outcome).toBe('warning');
+    expect(out.output.summary).toMatch(/unregistered\.com does not appear to be registered/i);
+    expect(out.evidence.some((item) => item.label.includes('no record of this sender domain'))).toBe(true);
+  });
+
+  it('keeps an HTTP registry error as unverified', async () => {
+    const out = await run(rdap('1999-01-01', 503));
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.evidence.some((item) => item.label.includes('registry answered 503'))).toBe(true);
+  });
+
+  it('keeps a network registry error as unverified', async () => {
+    const lookup: SafeFetch = async (url) => {
+      if (url === 'https://data.iana.org/rdap/dns.json') {
+        return { status: 200, url, body: JSON.stringify({ services: [[['com'], ['https://rdap.test/']]] }), contentType: 'application/json' };
+      }
+      throw new Error('connection reset');
+    };
+    const out = await run(lookup);
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.output.summary).toMatch(/couldn't verify/i);
   });
 });
 
@@ -105,9 +175,27 @@ describe('4. careers page', () => {
     const out = await run({ 'https://acme.com/': home, 'https://acme.com/careers': [200, `${filler}<li>Data Entry  Clerk</li>`] });
     expect(out.output.outcome).toBe('pass');
   });
-  it('warns when a readable careers page does not mention it', async () => {
+  it('cannot verify when a readable careers page does not mention it', async () => {
     const out = await run({ 'https://acme.com/': home, 'https://acme.com/careers': [200, `${filler}<li>Chef</li>`] });
-    expect(out.output.outcome).toBe('warning');
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.output.summary).toMatch(/couldn't verify/i);
+    expect(out.output.summary).toMatch(/other pages/i);
+    expect(out.evidence.map((item) => item.quote)).toContain('https://acme.com/careers');
+  });
+
+  it.each([
+    ['Cloud Support Engineer', 'https://canonical.com/'],
+    ['HR Analyst', 'https://careers.qatarenergylng.qa/'],
+  ])('does not warn when %s is absent from checked pages at %s', async (title, website) => {
+    const careerUrl = new URL('/careers', website).href;
+    const out = await createCareersPage(web({
+      [website]: [200, `${filler}<a href="/careers">Careers</a>`],
+      [careerUrl]: [200, `${filler}<li>Other role</li>`],
+    }))(ctx(`Position: ${title}`, { website }));
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.output.summary).toContain(title);
+    expect(out.output.summary).toMatch(/listings may load with javascript or be on other pages/i);
+    expect(out.evidence.map((item) => item.quote)).toContain(careerUrl);
   });
   it("says couldn't verify when the page needs JavaScript", async () => {
     const out = await run({ 'https://acme.com/': home, 'https://acme.com/careers': [200, '<div id="root"></div>'] });
@@ -147,6 +235,34 @@ describe('5. red flags', () => {
     'Your interview will be on Telegram.',
     'Do not delay, pay the fee today.',
   ])('flags: %s', (text) => expect(findFlags(text).length).toBeGreaterThan(0));
+
+  it.each([
+    ['fee', 'Please pay a registration fee of $50 to secure this job.', 'hr@acme.com', 'https://acme.com/'],
+    ['visa charges plus Gmail', 'Please pay visa charges before we issue your offer.', 'hr@gmail.com', 'https://acme.com/'],
+    ['security deposit plus lookalike sender', 'Pay a security deposit before starting work.', 'hr@acme-careers.com', 'https://acme.com/'],
+    ['USDT task scam', 'Complete simple tasks and receive your salary in USDT.', 'hr@acme.com', 'https://acme.com/'],
+    ['cheque for equipment', "We'll send you a cheque; deposit it and buy work equipment from our vendor.", 'hr@acme.com', 'https://acme.com/'],
+  ])('keeps a warning for the %s scam example', async (_name, text, senderEmail, website) => {
+    const info = extract(text, { senderEmail, website });
+    const context = { text, info, signal };
+    const redFlagResult = await redFlags(context);
+    expect(redFlagResult.output.outcome).toBe('warning');
+
+    const senderResult = checkSenderDomain(info.senderDomain, info.website, info.websiteSource);
+    if (senderEmail === 'hr@gmail.com' || senderEmail === 'hr@acme-careers.com') {
+      expect(senderResult.output.outcome).toBe('warning');
+    }
+
+    const reportSteps: Step[] = STEP_NAMES.map((name) => {
+      const output = name === 'red_flags' ? redFlagResult.output : { outcome: 'pass' as Outcome, summary: 'verified' };
+      return {
+        name, status: output.outcome === 'warning' ? 'warning' : 'done', attempts: 1,
+        startedAt: null, durationMs: 1, output, evidence: name === 'red_flags' ? redFlagResult.evidence : [],
+        error: null,
+      };
+    });
+    expect(combine(reportSteps).verdict).toBe('Warning signs found');
+  });
 });
 
 describe('6. report', () => {

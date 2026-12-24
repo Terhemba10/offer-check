@@ -1,6 +1,12 @@
 import { FREE_EMAIL_DOMAINS, registrableDomain } from '../../shared/domains.ts';
 import { result, type Check, type CheckResult } from './types.ts';
 
+const HIRING_PLATFORM_DOMAINS = new Set([
+  'ashbyhq.com', 'greenhouse.io', 'greenhouse-mail.io', 'lever.co', 'workablemail.com', 'workable.com',
+  'smartrecruiters.com', 'myworkday.com', 'icims.com', 'successfactors.com', 'bamboohr.com', 'jobvite.com',
+  'teamtailor-mail.com', 'indeed.com', 'linkedin.com', 'bayt.com', 'naukrigulf.com', 'wellfound.com',
+]);
+
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -33,6 +39,14 @@ export function checkSenderDomain(senderDomain: string | null, website: string |
   if (FREE_EMAIL_DOMAINS.has(sender)) {
     return result('warning', 'The sender uses a free email service, not a company domain.',
       [{ label: 'Free email provider', quote: sender }]);
+  }
+  if (HIRING_PLATFORM_DOMAINS.has(sender)) {
+    const evidence = [{ label: 'Hiring platform sender domain', quote: sender }];
+    const site = website ? registrableDomain(website) : null;
+    if (site) evidence.push({ label: websiteSource === 'you' ? 'Website you gave' : 'Website taken from the message', quote: site });
+    return result('unverified',
+      `Couldn't verify: the message was sent through a hiring platform (${sender}). Confirm the vacancy on the employer's own site.`,
+      evidence);
   }
   const site = website ? registrableDomain(website) : null;
   if (!site) return result('unverified', "Couldn't verify: there is no company website to compare with.");

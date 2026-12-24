@@ -5,6 +5,7 @@ export function About() {
       <div className="panel">
         <p>Offer Check looks for warning signs in a recruiter message or offer letter and shows the evidence for each one.</p>
         <p>It cannot prove that an offer is real. Scammers can pass every automated check.</p>
+        <p>A job not appearing on the careers pages checked is not proof of a scam; listings may be on other pages or require JavaScript.</p>
       </div>
       <div className="panel notice warn">
         <b>Before you accept anything</b>

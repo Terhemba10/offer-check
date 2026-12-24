@@ -6,7 +6,7 @@ import { result, type Check } from './types.ts';
 const BOOTSTRAP = 'https://data.iana.org/rdap/dns.json';
 export const NEW_DOMAIN_DAYS = 180;
 
-type Lookup = { domain: string; created: Date } | { domain: string; reason: string };
+type Lookup = { domain: string; created: Date } | { domain: string; reason: string; unregistered?: boolean };
 
 export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check {
   let services: Promise<Map<string, string>> | null = null;
@@ -28,26 +28,26 @@ export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check
 
   async function lookup(domain: string, signal: AbortSignal): Promise<Lookup> {
     const tld = domain.split('.').pop()!;
-    const base = (await loadServices(signal)).get(tld);
-    if (!base) return { domain, reason: `the .${tld} registry does not offer RDAP` };
-    let res;
     try {
-      res = await fetch(`${base}domain/${encodeURIComponent(domain)}`, { signal });
+      const base = (await loadServices(signal)).get(tld);
+      if (!base) return { domain, reason: `the .${tld} registry does not offer RDAP` };
+      const res = await fetch(`${base}domain/${encodeURIComponent(domain)}`, { signal });
+      if (res.status === 404) return { domain, reason: 'the registry has no record of this domain', unregistered: true };
+      if (res.status !== 200) return { domain, reason: `the registry answered ${res.status}` };
+      const data = JSON.parse(res.body) as { events?: { eventAction?: string; eventDate?: string }[] };
+      const date = data.events?.find((e) => e.eventAction === 'registration')?.eventDate;
+      const created = date ? new Date(date) : null;
+      if (!created || Number.isNaN(created.getTime())) return { domain, reason: 'the registry gives no registration date' };
+      return { domain, created };
     } catch (err) {
+      if (signal.aborted) throw err;
       if (err instanceof BlockedAddressError) return { domain, reason: 'the registry address was refused' };
-      throw err;
+      return { domain, reason: 'the registry lookup failed' };
     }
-    if (res.status === 404) return { domain, reason: 'the registry has no record of this domain' };
-    if (res.status === 429 || res.status >= 500) throw new Error(`The registry answered ${res.status}.`);
-    if (res.status !== 200) return { domain, reason: `the registry answered ${res.status}` };
-    const data = JSON.parse(res.body) as { events?: { eventAction?: string; eventDate?: string }[] };
-    const date = data.events?.find((e) => e.eventAction === 'registration')?.eventDate;
-    const created = date ? new Date(date) : null;
-    if (!created || Number.isNaN(created.getTime())) return { domain, reason: 'the registry gives no registration date' };
-    return { domain, created };
   }
 
   return async ({ info, signal }) => {
+    const senderDomain = info.senderDomain ? registrableDomain(info.senderDomain) : null;
     const domains = [...new Set([info.senderDomain, info.website]
       .map((value) => (value ? registrableDomain(value) : null))
       .filter((d): d is string => d !== null && !FREE_EMAIL_DOMAINS.has(d)))];
@@ -58,9 +58,15 @@ export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check
     const looked = await Promise.all(domains.map((d) => lookup(d, signal)));
     const evidence: Evidence[] = [];
     const young: string[] = [];
+    const unregisteredSender: string[] = [];
     let unknown = 0;
     for (const item of looked) {
       if ('reason' in item) {
+        if (item.unregistered && item.domain === senderDomain) {
+          unregisteredSender.push(item.domain);
+          evidence.push({ label: `${item.domain}: the registry has no record of this sender domain` });
+          continue;
+        }
         unknown++;
         evidence.push({ label: `${item.domain}: couldn't verify, ${item.reason}` });
         continue;
@@ -71,6 +77,9 @@ export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check
     }
     if (young.length) {
       return result('warning', `${young.join(' and ')} was registered less than ${NEW_DOMAIN_DAYS} days ago.`, evidence);
+    }
+    if (unregisteredSender.length) {
+      return result('warning', `${unregisteredSender.join(' and ')} does not appear to be registered.`, evidence);
     }
     if (unknown) return result('unverified', "Couldn't verify the age of every domain.", evidence);
     return result('pass', `Registered more than ${NEW_DOMAIN_DAYS} days ago. Age alone does not prove who owns it.`, evidence);

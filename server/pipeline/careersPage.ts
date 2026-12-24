@@ -114,8 +114,8 @@ export function createCareersPage(fetch: SafeFetch): Check {
     if (pages.some((p) => needsJavaScript(p.body))) {
       return result('unverified', "Couldn't verify: the careers page needs JavaScript to show its jobs.", evidence);
     }
-    return result('warning',
-      `"${title}" was not found on the careers pages checked. Listings can be on other pages, so confirm with the employer.`,
+    return result('unverified',
+      `Couldn't verify: "${title}" was not found on the careers pages checked. Listings may load with JavaScript or be on other pages, so confirm with the employer.`,
       evidence);
   };
 }

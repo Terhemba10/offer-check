@@ -3,9 +3,9 @@ import { CHECK_STEPS, STEP_LABELS, STEP_NAMES, type Step, type StepName } from '
 
 const ABOUT: Record<StepName, string> = {
   extract: 'Finds the company, sender domain, links, job title and any requests for money or documents.',
-  sender_domain: "Compares the sender's domain with the company website. Flags free email services and lookalikes.",
-  domain_age: 'Asks the public domain registry (RDAP) when the domain was registered.',
-  careers_page: 'Opens the website and looks for the job title on its careers page.',
+  sender_domain: "Compares the sender's domain with the company website. Free email and lookalike domains can trigger a warning; hiring-platform senders cannot be verified from the domain alone.",
+  domain_age: 'Checks the public domain registry (RDAP). A supported registry reporting no record is a warning; unsupported registries or lookup errors cannot be verified.',
+  careers_page: 'Checks the website and careers pages it can open for the job title. If it is not listed, the result is "Couldn’t verify" because listings may be elsewhere or require JavaScript.',
   red_flags: 'Looks for payment requests and pressure, and quotes the exact words.',
   report: 'Combines the results into one verdict.',
 };

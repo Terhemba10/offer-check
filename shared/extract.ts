@@ -32,8 +32,11 @@ const COMPANY_PATTERNS = [
 const NOT_A_COMPANY = /^(?:the|our|your|a|an|this|we|i|dear|hello|hi|home|telegram|whatsapp|hr|human|team|monday|tuesday|wednesday|thursday|friday)\b/i;
 
 const TITLE_PATTERNS = [
+  /^[ \t]*([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+[A-Za-z][A-Za-z0-9/&+-]*){0,5}?)(?:[ \t]+\([^)\r\n]{1,80}\))?[ \t]+[Pp]osition[ \t]+[Aa]t[ \t]+[A-Z]/,
+  /^[ \t]*([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+[A-Za-z][A-Za-z0-9/&+-]*){0,5}?)[ \t]+\([^)\r\n]{1,80}\)[ \t]+[Aa]t[ \t]+[A-Z]/,
   /\b(?:Job\s+Title|Position|Role|Vacancy)\s*:\s*([^\p{P}\n]{3,80})/iu,
   /(?:^|\n)\s*(?:Job Title|Position|Role|Designation)\s*:\s*([^\n]{3,80})/i,
+  /\b(?:[Ss]elected|[Hh]ired)\s+[Aa]s\s+(?:[Aa]n?\s+)?([A-Z][A-Za-z0-9/&+-]*(?:[ \t]+(?:[A-Z][A-Za-z0-9/&+-]*|(?:of|and|for|to|in|the)[ \t]+[A-Z][A-Za-z0-9/&+-]*)){0,5})(?=\s+(?:at|by|with|for)\b|[.,;:!?\n]|$|\s+[a-z])/,
   /\b(?:position|role|post|job) of (?:an? |the )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)(?=\s+(?:at|with|in|for|from)\b|[.,;:!\n(]|$)/,
   /\b(?:for|as) (?:the |an? |our )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)\s+(?:position|role|job|vacancy|opening|internship)\b/,
   /\b(?:hiring|looking for|recruiting) (?:an? )?([A-Z][A-Za-z0-9\/&\-]*(?: [A-Z][A-Za-z0-9\/&\-]*){0,4})/,
