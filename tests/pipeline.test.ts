@@ -74,6 +74,7 @@ describe('1. extract', () => {
   it.each([
     ['The candidate was selected as Data Entry Clerk and will start soon.', 'Data Entry Clerk'],
     ['I was hired as Cloud Support Engineer by Canonical.', 'Cloud Support Engineer'],
+    ['Your application for Warehouse Supervisor is approved.', 'Warehouse Supervisor'],
   ])('extracts a title after selected/hired as: %s', (text, expected) => {
     expect(extract(text).jobTitle).toBe(expected);
   });
@@ -249,6 +250,9 @@ describe('5. red flags', () => {
     'There is no application fee.',
     'We pay $20 per hour and offer a pension.',
     'Your salary will be paid to your bank account.',
+    'The medical test is paid by the company.',
+    'We will send you AED 450 as an allowance.',
+    'Salary is deposited monthly into your account.',
     'We never ask you to receive payments into your personal account and transfer them.',
     'We never ask you to keep 10% commission.',
     'We never ask you to rate hotels for money.',
@@ -276,6 +280,11 @@ describe('5. red flags', () => {
     'Pay a security clearance fee before the interview.',
     'Pay a medical examination charge before the interview.',
     'Pay a training fee before the interview.',
+    'Before joining you must complete a paid medical test at our partner clinic. Send AED 450 for the medical test within 24 hours.',
+    'To unlock the next set of tasks you only need to deposit 100 USDT.',
+    'Pay for your medical test before starting.',
+    'Pay for your training before starting.',
+    'Pay for your visa before starting.',
   ])('flags: %s', (text) => expect(findFlags(text).length).toBeGreaterThan(0));
 
   it.each([
