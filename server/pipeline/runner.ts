@@ -12,7 +12,7 @@ export interface RunnerOptions {
 }
 
 const TIMEOUTS: Record<StepName, number> = {
-  extract: 5_000, sender_domain: 5_000, domain_age: 12_000, careers_page: 20_000, red_flags: 5_000, report: 5_000,
+  extract: 5_000, sender_domain: 5_000, domain_age: 12_000, careers_page: 30_000, red_flags: 5_000, report: 5_000,
 };
 
 const finished = (status: string) => status === 'done' || status === 'warning';
@@ -114,7 +114,9 @@ export function createRunner(store: Store, checks: Checks, bus: EventEmitter, op
       // The four checks run side by side. One failing does not stop the others.
       await Promise.all(CHECK_STEPS
         .filter((name) => !finished(step(run, name).status))
-        .map((name) => runStep(runId, name, (signal) => checks[name]({ text: run.inputText, info, signal }))));
+        .map((name) => runStep(runId, name, (signal) => checks[name]({
+          text: run.inputText, info, signal, jobPostingUrl: run.jobPostingUrl,
+        }))));
       run = await load(runId);
 
       const ready = CHECK_STEPS.every((name) => finished(step(run, name).status));

@@ -51,6 +51,14 @@ describe('API and database', () => {
     expect(run.website).toBe('https://globex.com/');
   });
 
+  it('stores an optional job posting link with the run', async () => {
+    const c = server.client();
+    const { id, status } = await c.create({ jobPostingUrl: 'https://acme.com/jobs/cloud-support-engineer' });
+    expect(status).toBe(201);
+    const run = await c.settled(id);
+    expect(run.jobPostingUrl).toBe('https://acme.com/jobs/cloud-support-engineer');
+  });
+
   it('deletes a run', async () => {
     const c = server.client();
     const { id } = await c.create();
@@ -65,7 +73,8 @@ describe('API and database', () => {
     const c = server.client();
     for (const body of [
       { inputText: '   ' }, { inputText: 'x'.repeat(20_001) }, { senderEmail: 'nope' },
-      { website: 'ftp://acme.com' }, { idempotencyKey: 'no' }, { demoFailStep: 'rm' },
+      { website: 'ftp://acme.com' }, { jobPostingUrl: 'ftp://acme.com/jobs/1' },
+      { idempotencyKey: 'no' }, { demoFailStep: 'rm' },
     ]) {
       expect((await c.create({ inputText: MESSAGE, ...body })).status).toBe(400);
     }

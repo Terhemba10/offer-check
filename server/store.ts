@@ -7,6 +7,7 @@ export interface CreateRun {
   inputText: string;
   senderEmail: string | null;
   website: string | null;
+  jobPostingUrl: string | null;
   company: string | null;
   idempotencyKey: string;
   demoFailStep: StepName | null;
@@ -48,6 +49,7 @@ export function createStore(db: Db) {
       inputText: r.input_text,
       senderEmail: r.sender_email,
       website: r.website,
+      jobPostingUrl: r.job_posting_url,
       demoFailStep: r.demo_fail_step,
       steps: steps.rows.map(toStep).sort((a, b) => order(a) - order(b)),
     };
@@ -62,11 +64,11 @@ export function createStore(db: Db) {
       try {
         await client.query('BEGIN');
         const inserted = await client.query(
-          `INSERT INTO runs (id, session_id, input_text, sender_email, website, company, status, idempotency_key, demo_fail_step)
-           VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8)
+          `INSERT INTO runs (id, session_id, input_text, sender_email, website, job_posting_url, company, status, idempotency_key, demo_fail_step)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8,$9)
            ON CONFLICT (session_id, idempotency_key) DO NOTHING RETURNING id`,
-          [randomUUID(), input.sessionId, input.inputText, input.senderEmail, input.website, input.company,
-            input.idempotencyKey, input.demoFailStep],
+          [randomUUID(), input.sessionId, input.inputText, input.senderEmail, input.website, input.jobPostingUrl,
+            input.company, input.idempotencyKey, input.demoFailStep],
         );
         if (inserted.rows[0]) {
           const id: string = inserted.rows[0].id;

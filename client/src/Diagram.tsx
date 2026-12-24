@@ -5,9 +5,9 @@ const ABOUT: Record<StepName, string> = {
   extract: 'Finds the company, sender domain, links, job title and any requests for money or documents.',
   sender_domain: "Compares the sender's domain with the company website. Free email and lookalike domains can trigger a warning; hiring-platform senders cannot be verified from the domain alone.",
   domain_age: 'Checks the public domain registry (RDAP). A supported registry reporting no record is a warning; unsupported registries or lookup errors cannot be verified.',
-  careers_page: 'Checks the website and careers pages it can open for the job title. If it is not listed, the result is "Couldn’t verify" because listings may be elsewhere or require JavaScript.',
+  careers_page: 'Checks employer pages, linked job boards, and the sitemap for the title. A missing listing means "Couldn’t verify"; use the official careers link or ask HR.',
   red_flags: 'Looks for payment requests and pressure, and quotes the exact words.',
-  report: 'Combines the results into one verdict.',
+  report: 'Combines the results, lists next steps, and provides a message to ask the employer’s HR contact to confirm the role, sender, and payment requirements.',
 };
 
 export const stepLabel = (step: Step) => {
@@ -46,6 +46,7 @@ function Node({ step, number }: { step: Step; number: number }) {
       {!step.output && !step.error && <p>{ABOUT[step.name]}</p>}
       {step.attempts > 1 && <p>Attempts: {step.attempts}</p>}
       {step.output && <p>{step.output.summary}</p>}
+      {step.output?.whatToDoNow && <p><b>What to do now:</b> {step.output.whatToDoNow}</p>}
       {step.error && <p>{step.error}</p>}
       {step.evidence.length > 0 && (
         <ul>

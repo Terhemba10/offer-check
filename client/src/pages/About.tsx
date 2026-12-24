@@ -5,7 +5,8 @@ export function About() {
       <div className="panel">
         <p>Offer Check looks for warning signs in a recruiter message or offer letter and shows the evidence for each one.</p>
         <p>It cannot prove that an offer is real. Scammers can pass every automated check.</p>
-        <p>A job not appearing on the careers pages checked is not proof of a scam; listings may be on other pages or require JavaScript.</p>
+        <p>Offer Check also checks job-board listings linked from the employer site and job URLs in its sitemap. A missing listing is not proof of a scam; jobs may be on other pages or require JavaScript.</p>
+        <p>You can add a job posting link. It is checked only when it is on the employer's domain or a board linked from the employer's site. Unverified checks include a concrete next action.</p>
       </div>
       <div className="panel notice warn">
         <b>Before you accept anything</b>

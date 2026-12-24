@@ -27,6 +27,12 @@ export const ADVICE = [
   'Never pay for a job offer.',
 ];
 
+export const NEXT_STEPS = [
+  "Open the employer's official Careers or Jobs page and compare it with the posting link.",
+  "Contact HR using details on the employer's official website to confirm the role and sender.",
+  'Do not pay to apply, receive equipment, complete training, or start work.',
+];
+
 export type Outcome = 'pass' | 'warning' | 'unverified' | 'info';
 
 export interface Evidence {
@@ -52,6 +58,8 @@ export interface StepOutput {
   summary: string;
   extracted?: Extracted;
   missing?: string[];
+  whatToDoNow?: string;
+  nextSteps?: string[];
 }
 
 export interface Step {
@@ -78,6 +86,7 @@ export interface Run extends RunSummary {
   inputText: string;
   senderEmail: string | null;
   website: string | null;
+  jobPostingUrl: string | null;
   demoFailStep: StepName | null;
   steps: Step[];
 }
@@ -88,6 +97,7 @@ export interface NewRunInput {
   inputText: string;
   senderEmail?: string;
   website?: string;
+  jobPostingUrl?: string;
   company?: string;
   idempotencyKey: string;
   demoFailStep?: StepName | null;

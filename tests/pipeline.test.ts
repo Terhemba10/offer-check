@@ -93,6 +93,7 @@ describe('2. sender domain', () => {
     const out = checkSenderDomain(sender, site, 'you').output;
     expect(out.outcome).toBe(outcome);
     expect(out.summary).toMatch(summary);
+    if (outcome === 'unverified') expect(out.whatToDoNow).toBeTruthy();
   });
 
   it.each([
@@ -133,6 +134,7 @@ describe('3. domain age', () => {
     const out = await run(rdap('1999-01-01'), 'https://acme.zz/');
     expect(out.output.outcome).toBe('unverified');
     expect(out.evidence[0]!.label).toContain('does not offer RDAP');
+    expect(out.output.whatToDoNow).toBeTruthy();
   });
 
   it('warns when a supported registry returns no record for the sender domain', async () => {
@@ -188,6 +190,7 @@ describe('4. careers page', () => {
     expect(out.output.outcome).toBe('unverified');
     expect(out.output.summary).toMatch(/couldn't verify/i);
     expect(out.output.summary).toMatch(/other pages/i);
+    expect(out.output.whatToDoNow).toBeTruthy();
     expect(out.evidence.map((item) => item.quote)).toContain('https://acme.com/careers');
   });
 
@@ -292,6 +295,11 @@ describe('6. report', () => {
     expect(combine(steps([warn, ok, ['failed'], ok])).verdict).toBe('Warning signs found');
     expect(combine(steps([ok, ok, ['failed'], ok])).verdict).toBe('Incomplete');
     expect(combine(steps([unknown, unknown, unknown, ok])).verdict).toBe('Incomplete');
+  });
+  it('provides concrete next steps with the report', () => {
+    const report = combine(steps([unknown, unknown, unknown, ok]));
+    expect(report.output.nextSteps).toHaveLength(3);
+    expect(report.output.whatToDoNow).toMatch(/official website/i);
   });
   it('never says safe or genuine', () => {
     const text = JSON.stringify([combine(steps([ok, ok, ok, ok])), combine(steps([warn, ok, ok, ok]))]);

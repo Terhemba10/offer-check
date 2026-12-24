@@ -1,4 +1,4 @@
-import { CHECK_STEPS, STEP_LABELS, VERDICTS, type Step, type StepOutput, type Verdict } from '../../shared/types.ts';
+import { CHECK_STEPS, NEXT_STEPS, STEP_LABELS, VERDICTS, type Step, type StepOutput, type Verdict } from '../../shared/types.ts';
 
 /** Combines the checks. A failed check is never a pass. */
 export function combine(steps: Step[]): { verdict: Verdict; output: StepOutput } {
@@ -25,6 +25,10 @@ export function combine(steps: Step[]): { verdict: Verdict; output: StepOutput }
       outcome: warnings.length ? 'warning' : verdict === VERDICTS.none ? 'pass' : 'unverified',
       summary: count + gaps,
       missing,
+      ...(missing.length > 0 && {
+        whatToDoNow: "Use the employer's official website to contact HR and confirm any unverified role or sender.",
+      }),
+      nextSteps: NEXT_STEPS,
     },
   };
 }

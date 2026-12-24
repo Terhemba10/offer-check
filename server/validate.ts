@@ -25,6 +25,12 @@ export function parseNewRun(body: unknown) {
   const website = rawWebsite ? normaliseWebsite(rawWebsite) : null;
   if (rawWebsite && !website) throw new BadRequest('Website must be an http or https web address.');
 
+  const rawJobPostingUrl = optional(b.jobPostingUrl, 'Job posting link', 2_000);
+  const jobPostingUrl = rawJobPostingUrl ? normaliseWebsite(rawJobPostingUrl) : null;
+  if (rawJobPostingUrl && !jobPostingUrl) {
+    throw new BadRequest('Job posting link must be an http or https web address.');
+  }
+
   const key = b.idempotencyKey;
   if (typeof key !== 'string' || !/^[A-Za-z0-9-]{8,100}$/.test(key)) {
     throw new BadRequest('Missing or invalid idempotency key.');
@@ -37,6 +43,7 @@ export function parseNewRun(body: unknown) {
     inputText,
     senderEmail: senderEmail?.toLowerCase() ?? null,
     website,
+    jobPostingUrl,
     company: optional(b.company, 'Company', 100),
     idempotencyKey: key,
     demoFailStep: demo as StepName | null,

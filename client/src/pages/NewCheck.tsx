@@ -9,12 +9,15 @@ interface Fields {
   senderEmail: string;
   company: string;
   website: string;
+  jobPostingUrl: string;
 }
 
 export function NewCheck() {
   const navigate = useNavigate();
   const previous = useLocation().state as Fields | null;
-  const [fields, setFields] = useState<Fields>(previous ?? { inputText: '', senderEmail: '', company: '', website: '' });
+  const [fields, setFields] = useState<Fields>({
+    inputText: '', senderEmail: '', company: '', website: '', jobPostingUrl: '', ...previous,
+  });
   const [demo, setDemo] = useState(false);
   const [demoStep, setDemoStep] = useState<StepName>('careers_page');
   const [sending, setSending] = useState(false);
@@ -75,6 +78,12 @@ export function NewCheck() {
         <input id="website" type="text" maxLength={300} value={fields.website} onChange={set('website')}
           placeholder={hint(found.website)} inputMode="url" />
         <p className="muted">Best: find the employer's official website yourself and enter it here. A link in the message can be fake.</p>
+      </div>
+      <div className="field">
+        <label htmlFor="jobPostingUrl">Link to the job posting (optional)</label>
+        <input id="jobPostingUrl" type="text" maxLength={2000} value={fields.jobPostingUrl}
+          onChange={set('jobPostingUrl')} placeholder="https://…" inputMode="url" />
+        <p className="muted">We only open links on the employer's site or on a job board linked from that site.</p>
       </div>
 
       <div className="panel demo">

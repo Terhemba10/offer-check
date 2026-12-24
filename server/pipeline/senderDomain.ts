@@ -34,7 +34,9 @@ export function isLookalike(sender: string, site: string): boolean {
 
 export function checkSenderDomain(senderDomain: string | null, website: string | null,
   websiteSource: 'you' | 'message' | null): CheckResult {
-  if (!senderDomain) return result('unverified', "Couldn't verify: no sender email was given.");
+  if (!senderDomain) return result('unverified', "Couldn't verify: no sender email was given.", [], {
+    whatToDoNow: "Ask the recruiter to email you from the employer's official company-domain address.",
+  });
   const sender = registrableDomain(senderDomain) ?? senderDomain;
   if (FREE_EMAIL_DOMAINS.has(sender)) {
     return result('warning', 'The sender uses a free email service, not a company domain.',
@@ -46,10 +48,14 @@ export function checkSenderDomain(senderDomain: string | null, website: string |
     if (site) evidence.push({ label: websiteSource === 'you' ? 'Website you gave' : 'Website taken from the message', quote: site });
     return result('unverified',
       `Couldn't verify: the message was sent through a hiring platform (${sender}). Confirm the vacancy on the employer's own site.`,
-      evidence);
+      evidence, {
+        whatToDoNow: "Find the employer's official careers page and ask HR there to confirm the role and sender.",
+      });
   }
   const site = website ? registrableDomain(website) : null;
-  if (!site) return result('unverified', "Couldn't verify: there is no company website to compare with.");
+  if (!site) return result('unverified', "Couldn't verify: there is no company website to compare with.", [], {
+    whatToDoNow: "Find the employer's official website independently, then ask HR to confirm the sender from a company-domain email.",
+  });
 
   const evidence = [
     { label: 'Sender domain', quote: sender },
