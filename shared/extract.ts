@@ -52,6 +52,9 @@ const firstMatch = (patterns: RegExp[], text: string, accept: (v: string) => boo
   return null;
 };
 
+const stripTrailingCompany = (title: string | null): string | null =>
+  title?.replace(/^(.+)[ \t]+at[ \t]+.+$/i, '$1').trim() || null;
+
 export interface Corrections {
   senderEmail?: string | null;
   website?: string | null;
@@ -85,7 +88,7 @@ export function extract(text: string, given: Corrections = {}): Extracted {
   const flags = findFlags(text);
   return {
     company,
-    jobTitle: firstMatch(TITLE_PATTERNS, text, (v) => v.length > 2),
+    jobTitle: stripTrailingCompany(firstMatch(TITLE_PATTERNS, text, (v) => v.length > 2)),
     senderEmail,
     senderDomain,
     website,

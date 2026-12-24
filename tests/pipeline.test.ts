@@ -46,6 +46,14 @@ describe('1. extract', () => {
   });
 
   it.each([
+    ['Job title: Cloud Support Engineer at Canonical.', 'Cloud Support Engineer'],
+    ['Position: Data Entry Clerk at Acme Corp.', 'Data Entry Clerk'],
+    ['Job title: Cloud Support Engineer.', 'Cloud Support Engineer'],
+  ])('removes a trailing company from a labelled title: %s', (text, expected) => {
+    expect(extract(text).jobTitle).toBe(expected);
+  });
+
+  it.each([
     ['Cloud Support Engineer Position at Canonical,', 'Cloud Support Engineer'],
     ['HR Analyst (note) at Qatar Energy,', 'HR Analyst'],
     ['Data Entry Clerk (remote) Position at Acme Corp.', 'Data Entry Clerk'],
