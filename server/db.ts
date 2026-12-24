@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS runs (
   input_text text NOT NULL,
   sender_email text,
   website text,
-  job_posting_url text,
   company text,
   status text NOT NULL CHECK (status IN ('running','complete','incomplete')),
   verdict text,
@@ -32,7 +31,6 @@ CREATE TABLE IF NOT EXISTS steps (
   error text,
   UNIQUE (run_id, name)
 );
-ALTER TABLE runs ADD COLUMN IF NOT EXISTS job_posting_url text;
 `;
 
 export async function createDb(connectionString: string): Promise<Db> {

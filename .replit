@@ -1,4 +1,4 @@
-modules = ["nodejs-26", "python-base-3.13"]
+modules = ["nodejs-26", "python-base-3.13", "postgresql-16"]
 run = "npm install && npm run build && npm start"
 
 [[ports]]
@@ -33,3 +33,6 @@ waitForPort = 3000
 
 [workflows.workflow.metadata]
 outputType = "console"
+
+[nix]
+channel = "stable-25_05"

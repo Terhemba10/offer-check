@@ -56,7 +56,10 @@ describe('API and database', () => {
     const { id, status } = await c.create({ jobPostingUrl: 'https://acme.com/jobs/cloud-support-engineer' });
     expect(status).toBe(201);
     const run = await c.settled(id);
+    expect(run.inputText).toBe(MESSAGE);
     expect(run.jobPostingUrl).toBe('https://acme.com/jobs/cloud-support-engineer');
+    const history = await (await c.call('/api/runs')).json() as Array<{ id: string; excerpt: string }>;
+    expect(history.find((item) => item.id === id)?.excerpt).toContain(MESSAGE.slice(0, 20));
   });
 
   it('deletes a run', async () => {

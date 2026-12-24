@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { STEP_NAMES, type Run, type RunSummary, type Step, type StepName, type Verdict } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import { decodeRunInput, encodeRunInput } from './inputData.ts';
 
 export interface CreateRun {
   sessionId: string;
@@ -14,10 +15,10 @@ export interface CreateRun {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const toSummary = (r: any): RunSummary => ({
+const toSummary = (r: any, inputText = decodeRunInput(r.input_text).message): RunSummary => ({
   id: r.id,
   company: r.company,
-  excerpt: r.input_text.slice(0, 90),
+  excerpt: inputText.slice(0, 90),
   status: r.status,
   verdict: r.verdict,
   createdAt: r.created_at.toISOString(),
@@ -42,14 +43,15 @@ export function createStore(db: Db) {
     );
     const r = rows[0];
     if (!r) return null;
+    const inputData = decodeRunInput(r.input_text);
     const steps = await db.query(`SELECT * FROM steps WHERE run_id = $1`, [id]);
     const order = (s: Step) => STEP_NAMES.indexOf(s.name);
     return {
-      ...toSummary(r),
-      inputText: r.input_text,
+      ...toSummary(r, inputData.message),
+      inputText: inputData.message,
       senderEmail: r.sender_email,
       website: r.website,
-      jobPostingUrl: r.job_posting_url,
+      jobPostingUrl: inputData.jobPostingUrl,
       demoFailStep: r.demo_fail_step,
       steps: steps.rows.map(toStep).sort((a, b) => order(a) - order(b)),
     };
@@ -64,11 +66,11 @@ export function createStore(db: Db) {
       try {
         await client.query('BEGIN');
         const inserted = await client.query(
-          `INSERT INTO runs (id, session_id, input_text, sender_email, website, job_posting_url, company, status, idempotency_key, demo_fail_step)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,'running',$8,$9)
+          `INSERT INTO runs (id, session_id, input_text, sender_email, website, company, status, idempotency_key, demo_fail_step)
+           VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8)
            ON CONFLICT (session_id, idempotency_key) DO NOTHING RETURNING id`,
-          [randomUUID(), input.sessionId, input.inputText, input.senderEmail, input.website, input.jobPostingUrl,
-            input.company, input.idempotencyKey, input.demoFailStep],
+          [randomUUID(), input.sessionId, encodeRunInput(input.inputText, input.jobPostingUrl), input.senderEmail,
+            input.website, input.company, input.idempotencyKey, input.demoFailStep],
         );
         if (inserted.rows[0]) {
           const id: string = inserted.rows[0].id;
@@ -94,7 +96,7 @@ export function createStore(db: Db) {
     async listRuns(sessionId: string): Promise<RunSummary[]> {
       const { rows } = await db.query(
         `SELECT * FROM runs WHERE session_id = $1 ORDER BY created_at DESC LIMIT 100`, [sessionId]);
-      return rows.map(toSummary);
+      return rows.map((row) => toSummary(row));
     },
 
     async deleteRun(id: string, sessionId: string): Promise<boolean> {
