@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SafeFetch } from '../server/net/safeFetch.ts';
 import {
-  discoverLinkedBoards, jobTitlesMatch, sitemapPathHasTitle,
+  boardApiUrl, discoverLinkedBoards, fetchBoardJobs, jobTitlesMatch, sitemapPathHasTitle,
 } from '../server/pipeline/jobBoards.ts';
-import { createCareersPage } from '../server/pipeline/careersPage.ts';
+import { createCareersPage, mentionsTitle } from '../server/pipeline/careersPage.ts';
 import { extract } from '../shared/extract.ts';
 
 const signal = new AbortController().signal;
@@ -24,7 +24,7 @@ const boardCases: {
   {
     provider: 'Greenhouse',
     link: 'https://boards.greenhouse.io/acme',
-    api: 'https://boards-api.greenhouse.io/v1/boards/acme/jobs',
+    api: 'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=false',
     response: JSON.stringify({ jobs: [{ title: 'Cloud Support Engineer (London)', absolute_url: 'https://boards.greenhouse.io/acme/jobs/1' }] }),
     posting: 'https://boards.greenhouse.io/acme/jobs/1',
   },
@@ -102,6 +102,90 @@ describe('public job boards', () => {
     expect(jobTitlesMatch('Cloud Support Engineer (London, UK)', 'cloud-support engineer')).toBe(true);
   });
 
+  it('does not pass a generic one-word role from page text or a board list', () => {
+    expect(mentionsTitle('Welcome, Senior', 'Senior')).toBe(false);
+    expect(jobTitlesMatch('Senior', 'Senior')).toBe(false);
+    expect(sitemapPathHasTitle('https://acme.com/jobs/senior', 'Senior')).toBe(false);
+  });
+
+  it('keeps a generic one-word title unverified even when it appears on the homepage', async () => {
+    const fetch = mockFetch({
+      'https://acme.com/': home('<h1>Senior</h1>'),
+    });
+    const info = extract('Job title: Senior.', { website: 'https://acme.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal });
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toMatch(/too generic/i);
+  });
+
+  it('requires at least two title words and respects phrase boundaries on page text', () => {
+    expect(mentionsTitle('Senior Product Engineer openings', 'Senior Product Engineer')).toBe(true);
+    expect(mentionsTitle('Senior Engineering Manager', 'Senior Engineer')).toBe(false);
+    expect(mentionsTitle('Senior', 'Senior Engineer')).toBe(false);
+  });
+
+  it('requests the Greenhouse API without job content and accepts a response over 500 KB', async () => {
+    const board = { provider: 'greenhouse' as const, slug: 'cloudflare', pageUrl: 'https://boards.greenhouse.io/cloudflare' };
+    const requestUrl = boardApiUrl(board, 'Account Executive, Commercial');
+    expect(requestUrl).toBe('https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs?content=false');
+    const body = JSON.stringify({
+      jobs: [{
+        title: 'Account Executive, Commercial',
+        absolute_url: 'https://boards.greenhouse.io/cloudflare/jobs/123',
+        content: 'x'.repeat(600_000),
+      }],
+    });
+    const calls: { url: string; options?: Parameters<SafeFetch>[1] }[] = [];
+    const result = await fetchBoardJobs(mockFetch({ [requestUrl]: home(body) }, calls), board, 'Account Executive, Commercial', signal);
+    expect(result.jobs[0]?.title).toBe('Account Executive, Commercial');
+    expect(result.error).toBeUndefined();
+    expect(calls[0]?.options?.maxBytes).toBe(8_000_000);
+  });
+
+  it('reports a linked board API failure rather than saying the title was not found', async () => {
+    const api = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=false';
+    const fetch = mockFetch({
+      'https://acme.com/': home('<a href="https://boards.greenhouse.io/acme">Careers</a>'),
+      [api]: { status: 503, body: 'temporarily unavailable' },
+      'https://acme.com/careers': { status: 404, body: '' },
+      'https://acme.com/jobs': { status: 404, body: '' },
+      'https://careers.acme.com/': { status: 404, body: '' },
+      'https://jobs.acme.com/': { status: 404, body: '' },
+      'https://acme.com/sitemap.xml': { status: 404, body: '' },
+    });
+    const info = extract('Job title: Account Executive, Commercial', { website: 'https://acme.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal });
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toContain('HTTP 503');
+    expect(result.output.summary).not.toMatch(/was not found on the employer pages/i);
+  });
+
+  it('checks a domain-name Greenhouse slug as unconfirmed and never passes it', async () => {
+    const linkedApi = 'https://boards-api.greenhouse.io/v1/boards/gitlabcrm/jobs?content=false';
+    const guessedApi = 'https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=false';
+    const fetch = mockFetch({
+      'https://about.gitlab.com/': home('<a href="https://boards.greenhouse.io/gitlabcrm">Careers</a>'),
+      'https://about.gitlab.com/careers': { status: 404, body: '' },
+      'https://about.gitlab.com/jobs': { status: 404, body: '' },
+      'https://careers.gitlab.com/': { status: 404, body: '' },
+      'https://jobs.gitlab.com/': { status: 404, body: '' },
+      'https://about.gitlab.com/sitemap.xml': { status: 404, body: '' },
+      [linkedApi]: { status: 200, body: JSON.stringify({ jobs: [] }) },
+      [guessedApi]: {
+        status: 200,
+        body: JSON.stringify({ jobs: [{ title: 'Account Executive, Commercial', absolute_url: 'https://boards.greenhouse.io/gitlab/jobs/123' }] }),
+      },
+    });
+    const info = extract('Job title: Account Executive, Commercial', { website: 'https://about.gitlab.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal });
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toMatch(/ownership.*unconfirmed/i);
+    expect(result.evidence).toContainEqual(expect.objectContaining({
+      label: 'Possible Greenhouse listing; board ownership is unconfirmed',
+      quote: 'https://boards.greenhouse.io/gitlab/jobs/123',
+    }));
+  });
+
   it('finds title words in a job URL listed by the employer sitemap', async () => {
     const sitemapUrl = 'https://acme.com/sitemap.xml';
     const posting = 'https://acme.com/jobs/cloud-support-engineer-london';
@@ -126,6 +210,25 @@ describe('public job boards', () => {
     const result = await createCareersPage(fetch)({ text: '', info, signal });
     expect(result.output.outcome).toBe('pass');
     expect(result.evidence).toContainEqual(expect.objectContaining({ quote: careers }));
+  });
+
+  it('deduplicates repeated and translated careers links before fetching', async () => {
+    const calls: { url: string; options?: Parameters<SafeFetch>[1] }[] = [];
+    const fetch = mockFetch({
+      'https://acme.com/': home(
+        '<a href="/en/careers">Careers</a><a href="/fr/careers">Carrières</a><a href="/careers/">Open roles</a><a href="/careers?source=nav">Jobs</a>',
+      ),
+      'https://acme.com/careers': home('<h1>Senior Product Engineer</h1>'),
+      'https://acme.com/jobs': { status: 404, body: '' },
+      'https://careers.acme.com/': { status: 404, body: '' },
+      'https://jobs.acme.com/': { status: 404, body: '' },
+      'https://acme.com/sitemap.xml': { status: 404, body: '' },
+    }, calls);
+    const info = extract('Job title: Senior Product Engineer', { website: 'https://acme.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal });
+    const careerCalls = calls.filter((call) => /careers/i.test(new URL(call.url).pathname));
+    expect(result.output.outcome).toBe('pass');
+    expect(careerCalls.map((call) => call.url)).toEqual(['https://acme.com/careers']);
   });
 
   it('checks a supplied posting URL on the employer domain', async () => {

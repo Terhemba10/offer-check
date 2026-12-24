@@ -41,6 +41,13 @@ h3{font-size:15px;margin:28px 0 8px}
 .notice.warn{border-left-color:var(--amber)}
 .notice.fail{border-left-color:var(--red)}
 .notice.ok{border-left-color:var(--green)}
+.report-panel{display:flex;flex-direction:column;gap:16px}
+.report-panel h2{margin:0}
+.report-panel .report-section{display:grid;gap:8px}
+.report-panel .report-section h3{font-size:15px;margin:0}
+.report-panel ol{list-style-position:outside;padding-left:24px;display:grid;gap:8px}
+.report-panel blockquote{border-left:3px solid var(--line);background:var(--soft);border-radius:6px;padding:10px 12px}
+.report-panel .btn{justify-self:start}
 .sample{display:inline-block;background:#fff4e0;color:#7a4a00;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:700}
 label{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
 .field{margin-top:16px}

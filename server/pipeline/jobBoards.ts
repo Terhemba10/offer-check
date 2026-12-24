@@ -1,4 +1,5 @@
 import type { SafeFetch } from '../net/safeFetch.ts';
+import { registrableDomain } from '../../shared/domains.ts';
 
 export type BoardProvider = 'greenhouse' | 'lever' | 'ashby' | 'smartrecruiters' | 'recruitee' | 'workable';
 
@@ -13,7 +14,22 @@ export interface BoardJob {
   url: string;
 }
 
+export interface BoardFetchResult {
+  board: LinkedBoard;
+  requestUrl: string;
+  jobs: BoardJob[];
+  error?: string;
+}
+
 const SAFE_SLUG = /^[a-z0-9][a-z0-9_-]{0,99}$/i;
+const GENERIC_SINGLE_WORD_TITLES = new Set([
+  'senior', 'junior', 'manager', 'engineer', 'assistant', 'officer', 'associate', 'specialist',
+  'analyst', 'coordinator', 'administrator', 'consultant', 'executive', 'director', 'lead', 'staff',
+  'intern', 'developer', 'representative', 'technician', 'supervisor', 'agent', 'support', 'clerk',
+  'accountant', 'designer', 'architect', 'operator', 'secretary', 'trainer', 'recruiter', 'writer',
+  'editor', 'scientist', 'attorney', 'lawyer', 'driver', 'worker', 'trainee', 'professional',
+]);
+const TITLE_FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to']);
 
 const firstPath = (url: URL) => decodeURIComponent(url.pathname.split('/').filter(Boolean)[0] ?? '');
 const pathMatch = (url: URL, pattern: RegExp) => pattern.exec(url.pathname)?.[1] ?? '';
@@ -108,7 +124,7 @@ export function boardPageUrl(provider: BoardProvider, slug: string): string {
 export function boardApiUrl(board: LinkedBoard, title: string): string {
   const slug = encodeURIComponent(board.slug);
   switch (board.provider) {
-    case 'greenhouse': return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
+    case 'greenhouse': return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=false`;
     case 'lever': return `https://api.lever.co/v0/postings/${slug}?mode=json`;
     case 'ashby': return `https://api.ashbyhq.com/posting-api/job-board/${slug}`;
     case 'smartrecruiters':
@@ -129,10 +145,21 @@ export function titleKey(value: string): string {
     .trim();
 }
 
+export function meaningfulTitleWords(value: string): string[] {
+  return titleKey(value).split(' ').filter((word) => word && !TITLE_FILLER_WORDS.has(word));
+}
+
+export function isGenericSingleWordTitle(value: string): boolean {
+  const words = titleKey(value).split(' ').filter(Boolean);
+  return words.length === 1 && GENERIC_SINGLE_WORD_TITLES.has(words[0]!);
+}
+
 export const jobTitlesMatch = (left: string, right: string): boolean =>
-  Boolean(titleKey(left) && titleKey(left) === titleKey(right));
+  Boolean(titleKey(left) && !isGenericSingleWordTitle(left) && !isGenericSingleWordTitle(right)
+    && titleKey(left) === titleKey(right));
 
 export function sitemapPathHasTitle(url: string, title: string): boolean {
+  if (isGenericSingleWordTitle(title)) return false;
   let path: string;
   try {
     path = new URL(url).pathname;
@@ -140,7 +167,8 @@ export function sitemapPathHasTitle(url: string, title: string): boolean {
     return false;
   }
   const pathWords = new Set(titleKey(path).split(' ').filter(Boolean));
-  const titleWords = titleKey(title).split(' ').filter(Boolean);
+  const titleWords = meaningfulTitleWords(title);
+  if (titleWords.length === 0) return false;
   return titleWords.length > 0 && titleWords.every((word) => pathWords.has(word));
 }
 
@@ -195,16 +223,59 @@ export function parseBoardJobs(provider: BoardProvider, body: string): BoardJob[
   });
 }
 
-export async function fetchBoardJobs(fetch: SafeFetch, board: LinkedBoard, title: string, signal: AbortSignal) {
+function boardJobEntries(provider: BoardProvider, data: unknown): unknown[] | null {
+  if (provider === 'lever') return Array.isArray(data) ? data : null;
+  const key = {
+    greenhouse: 'jobs',
+    lever: 'jobs',
+    ashby: 'jobs',
+    smartrecruiters: 'content',
+    recruitee: 'offers',
+    workable: 'jobs',
+  }[provider];
+  const entries = arrayAt(data, key);
+  return data !== null && typeof data === 'object' && Array.isArray((data as Record<string, unknown>)[key])
+    ? entries
+    : null;
+}
+
+export async function fetchBoardJobs(fetch: SafeFetch, board: LinkedBoard, title: string, signal: AbortSignal): Promise<BoardFetchResult> {
   const requestUrl = boardApiUrl(board, title);
   try {
     const response = await fetch(requestUrl, { signal, timeoutMs: 6_000, maxBytes: 8_000_000 });
-    if (response.status !== 200) return { board, requestUrl, jobs: [] as BoardJob[] };
-    return { board, requestUrl, jobs: parseBoardJobs(board.provider, response.body) };
+    if (response.status !== 200) {
+      return { board, requestUrl, jobs: [], error: `HTTP ${response.status}` };
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(response.body);
+    } catch {
+      return { board, requestUrl, jobs: [], error: 'response was not valid JSON' };
+    }
+    const entries = boardJobEntries(board.provider, data);
+    if (!entries) return { board, requestUrl, jobs: [], error: 'response did not contain a readable job list' };
+    const jobs = parseBoardJobs(board.provider, response.body);
+    if (entries.length > 0 && jobs.length === 0) {
+      return { board, requestUrl, jobs, error: 'response did not contain readable job titles and links' };
+    }
+    return { board, requestUrl, jobs };
   } catch (error) {
     if (signal.aborted) throw error;
-    return { board, requestUrl, jobs: [] as BoardJob[] };
+    return {
+      board,
+      requestUrl,
+      jobs: [],
+      error: error instanceof Error ? error.message : 'request failed',
+    };
   }
+}
+
+/** Builds a Greenhouse candidate from the employer's domain; the board is not confirmed as theirs. */
+export function guessedGreenhouseBoard(website: string): LinkedBoard | null {
+  const domain = registrableDomain(website);
+  const slug = domain?.split('.')[0]?.toLowerCase();
+  if (!slug || !SAFE_SLUG.test(slug)) return null;
+  return { provider: 'greenhouse', slug, pageUrl: boardPageUrl('greenhouse', slug) };
 }
 
 /** True only when the exact board account was linked from the employer's own site. */

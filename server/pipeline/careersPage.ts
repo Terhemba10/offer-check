@@ -4,8 +4,9 @@ import { BlockedAddressError, TooLargeError, type FetchResult, type SafeFetch } 
 import { isLookalike } from './senderDomain.ts';
 import { result, type Check } from './types.ts';
 import {
-  discoverLinkedBoards, fetchBoardJobs, isLinkedBoardPostingUrl, jobTitlesMatch, sitemapPathHasTitle, titleKey,
-  type LinkedBoard,
+  discoverLinkedBoards, fetchBoardJobs, guessedGreenhouseBoard, isGenericSingleWordTitle,
+  isLinkedBoardPostingUrl, jobTitlesMatch, meaningfulTitleWords, sitemapPathHasTitle, titleKey,
+  type BoardFetchResult, type LinkedBoard,
 } from './jobBoards.ts';
 
 const CAREERS = /career|jobs?\b|join[\s-]?(?:us|our)|vacanc|work[\s-](?:with|for)[\s-]us|hiring|opportunit|openings/i;
@@ -31,7 +32,7 @@ const normalise = (s: string) => ` ${s.normalize('NFKD').replace(/\p{Diacritic}/
 
 export const mentionsTitle = (text: string, title: string) => {
   const needle = titleKey(title);
-  return Boolean(needle && normalise(text).includes(` ${needle} `));
+  return Boolean(needle && meaningfulTitleWords(title).length >= 2 && normalise(text).includes(` ${needle} `));
 };
 
 export const needsJavaScript = (html: string) =>
@@ -42,6 +43,7 @@ export const needsJavaScript = (html: string) =>
 export function careersLinks(html: string, pageUrl: string): string[] {
   const home = registrableDomain(pageUrl);
   const found: string[] = [];
+  const seen = new Set<string>();
   for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"'<>]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
     const [, href, label] = m;
     let url: URL;
@@ -56,10 +58,48 @@ export function careersLinks(html: string, pageUrl: string): string[] {
     if (domain !== home && !boardLink) continue;
     if (boardLink || CAREERS.test(url.hostname + url.pathname) || CAREERS.test(visibleText(label!))) {
       url.hash = '';
-      if (url.href !== pageUrl && !found.includes(url.href)) found.push(url.href);
+      const key = careerUrlKey(url.href);
+      if (url.href !== pageUrl && key && !seen.has(key)) {
+        seen.add(key);
+        found.push(url.href);
+      }
     }
   }
   return found.slice(0, 10);
+}
+
+const CAREER_LOCALES = /^(?:ar|bg|bs|ca|cs|da|de|el|en|es|et|fa|fi|fr|he|hi|hr|hu|id|it|ja|ko|lt|lv|ms|nb|nl|pl|pt|ro|ru|sk|sl|sr|sv|th|tr|uk|vi|zh)(?:[-_](?:[a-z]{2,4}|\d{3}))?$/i;
+
+function careerUrlKey(value: string): string | null {
+  try {
+    const url = new URL(value);
+    const segments = url.pathname.split('/').filter(Boolean);
+    if (segments[0] && CAREER_LOCALES.test(segments[0])) segments.shift();
+    const path = `/${segments.join('/')}`.replace(/\/+$/, '').toLowerCase() || '/';
+    return `${url.origin.toLowerCase()}${path}`;
+  } catch {
+    return null;
+  }
+}
+
+function uniqueCareerUrls(urls: string[]): string[] {
+  const keys = new Set<string>();
+  return urls.filter((url) => {
+    const key = careerUrlKey(url);
+    if (!key || keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+}
+
+function uniqueCareerPages(pages: FetchResult[]): FetchResult[] {
+  const keys = new Set<string>();
+  return pages.filter((page) => {
+    const key = careerUrlKey(page.url);
+    if (!key || keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
 }
 
 const actionFor = (website: string | null, careerLinks: string[], extra = '') => {
@@ -187,19 +227,25 @@ export function createCareersPage(fetch: SafeFetch): Check {
     if (!title) return result('unverified', "The website loads, but no job title was found in the message.", evidence, {
       whatToDoNow: actionFor(info.website, [], "Ask the recruiter for the exact job title, then rerun the check."),
     });
+    if (isGenericSingleWordTitle(title)) return result(
+      'unverified',
+      `Couldn't verify: "${title}" is too generic to match to a specific open role.`,
+      evidence,
+      { whatToDoNow: actionFor(info.website, [], 'Ask the recruiter for the full job title and confirm it with HR.') },
+    );
 
     const homeDomain = registrableDomain(info.website);
     const linked = careersLinks(home.body, home.url);
     const internalLinks = linked.filter((url) => registrableDomain(url) === homeDomain);
-    const initialUrls = [...new Set([...internalLinks, ...standardCareerUrls(home.url)])]
+    const initialUrls = uniqueCareerUrls([...standardCareerUrls(home.url), ...internalLinks])
       .filter((url) => registrableDomain(url) === homeDomain)
       .slice(0, 8);
-    let pages = await fetchCareerPages(fetch, initialUrls, signal);
-    const visited = new Set([home.url, ...initialUrls]);
-    const additional = [...new Set(pages.flatMap((page) => careersLinks(page.body, page.url)))]
-      .filter((url) => registrableDomain(url) === homeDomain && !visited.has(url))
+    let pages = uniqueCareerPages(await fetchCareerPages(fetch, initialUrls, signal));
+    const visited = new Set([home.url, ...initialUrls].map(careerUrlKey).filter((key): key is string => key !== null));
+    const additional = uniqueCareerUrls(pages.flatMap((page) => careersLinks(page.body, page.url)))
+      .filter((url) => registrableDomain(url) === homeDomain && !visited.has(careerUrlKey(url) ?? ''))
       .slice(0, 4);
-    pages = [...pages, ...await fetchCareerPages(fetch, additional, signal)];
+    pages = uniqueCareerPages([...pages, ...await fetchCareerPages(fetch, additional, signal)]);
 
     for (const page of pages) evidence.push({ label: 'Careers page checked', quote: page.url });
     const trustedPages = [home, ...pages].filter((page) => registrableDomain(page.url) === homeDomain);
@@ -232,6 +278,18 @@ export function createCareersPage(fetch: SafeFetch): Check {
       sitemapJobUrls(fetch, info.website, title, signal),
       directPostingLookup ?? Promise.resolve(null),
     ]);
+    const boardIssues = linkedJobs.filter((board) => board.error);
+    for (const checked of linkedJobs) {
+      evidence.push({
+        label: checked.error
+          ? `${providerLabel[checked.board.provider]} board could not be read`
+          : `${providerLabel[checked.board.provider]} linked board checked`,
+        quote: checked.error ? `${checked.board.pageUrl} (${checked.error})` : checked.board.pageUrl,
+      });
+    }
+    const boardIssueSuffix = boardIssues.length
+      ? ` A linked board could not be read: ${boardIssues.map((b) => `${providerLabel[b.board.provider]} (${b.error})`).join('; ')}.`
+      : '';
     if (jobPostingUrl) {
       evidence.push({
         label: directPosting ? 'Job posting link checked' : 'Job posting link could not be opened',
@@ -243,7 +301,7 @@ export function createCareersPage(fetch: SafeFetch): Check {
       : null;
     if (directMatch) {
       evidence.push({ label: 'Job title found on posting', quote: directMatch });
-      return result('pass', `The posting mentions "${title}". This does not prove the message came from the employer.`, evidence);
+      return result('pass', `The posting mentions "${title}". This does not prove the message came from the employer.${boardIssueSuffix}`, evidence);
     }
 
     const boardMatch = linkedJobs.flatMap(({ board, jobs }) =>
@@ -251,26 +309,70 @@ export function createCareersPage(fetch: SafeFetch): Check {
         .map((job) => ({ provider: board.provider, ...job })))[0];
     if (boardMatch) {
       evidence.push({ label: `${providerLabel[boardMatch.provider]} posting matching the title`, quote: boardMatch.url });
-      return result('pass', `A linked job board has an open posting for "${title}". This does not prove the message came from the employer.`, evidence);
+      return result('pass', `A linked job board has an open posting for "${title}". This does not prove the message came from the employer.${boardIssueSuffix}`, evidence);
     }
 
     const sitemapMatch = sitemapUrls.find((url) => sitemapPathHasTitle(url, title));
     if (sitemapMatch) {
       evidence.push({ label: 'Job URL found in the employer sitemap', quote: sitemapMatch });
-      return result('pass', `The employer sitemap lists a job URL matching "${title}". This does not prove the message came from the employer.`, evidence);
+      return result('pass', `The employer sitemap lists a job URL matching "${title}". This does not prove the message came from the employer.${boardIssueSuffix}`, evidence);
     }
 
     const match = [home, ...pages].find((page) => mentionsTitle(visibleText(page.body), title));
     if (match) {
       evidence.push({ label: 'Job title found on', quote: match.url });
-      return result('pass', `The website mentions "${title}". This does not prove the message came from them.`, evidence);
+      return result('pass', `The website mentions "${title}". This does not prove the message came from them.${boardIssueSuffix}`, evidence);
     }
 
-    const possibleBoards = linkedJobs.map(({ board }) => board.pageUrl);
-    for (const url of possibleBoards) evidence.push({ label: 'Linked job board checked', quote: url });
+    const greenhouseGuess = guessedGreenhouseBoard(info.website);
+    let guessedBoardIssue: string | null = null;
+    const hasLinkedGreenhouseBoard = boards.some((board) => board.provider === 'greenhouse');
+    if (greenhouseGuess && hasLinkedGreenhouseBoard && !boards.some((board) =>
+      board.provider === greenhouseGuess.provider && board.slug === greenhouseGuess.slug)) {
+      const guessedResult = await fetchBoardJobs(fetch, greenhouseGuess, title, signal);
+      if (guessedResult.error) {
+        if (guessedResult.error !== 'HTTP 404') {
+          guessedBoardIssue = `The unconfirmed domain-name Greenhouse board could not be read (${guessedResult.error}).`;
+          evidence.push({
+            label: 'Domain-name Greenhouse board could not be read',
+            quote: `${greenhouseGuess.pageUrl} (${guessedResult.error})`,
+          });
+        } else {
+          evidence.push({
+            label: 'No Greenhouse board exists for this domain-name slug',
+            quote: greenhouseGuess.pageUrl,
+          });
+        }
+      } else {
+        const possible = guessedResult.jobs.find((job) => jobTitlesMatch(job.title, title));
+        if (possible) {
+          evidence.push({
+            label: 'Possible Greenhouse listing; board ownership is unconfirmed',
+            quote: possible.url,
+          });
+          return result(
+            'unverified',
+            `Couldn't verify: a possible "${title}" listing appears on Greenhouse board "${greenhouseGuess.slug}", but ownership of that board is unconfirmed.`,
+            evidence,
+            { whatToDoNow: actionFor(info.website, careerEvidenceLinks, 'Confirm that this board belongs to the employer before relying on this listing.') },
+          );
+        }
+        evidence.push({
+          label: 'Unconfirmed domain-name Greenhouse board checked',
+          quote: greenhouseGuess.pageUrl,
+        });
+      }
+    }
+
     const action = actionFor(info.website, careerEvidenceLinks);
     const jsRequired = pages.some((page) => needsJavaScript(page.body));
-    const summary = jsRequired
+    const boardIssueDetails = [
+      ...boardIssues.map((b) => `${providerLabel[b.board.provider]} board (${b.error})`),
+      ...(guessedBoardIssue ? [guessedBoardIssue] : []),
+    ];
+    const summary = boardIssueDetails.length
+      ? `Couldn't verify: These board checks could not be completed: ${boardIssueDetails.join('; ')} The title "${title}" was not confirmed in accessible sources.`
+      : jsRequired
       ? `Couldn't verify: some careers listings need JavaScript or load dynamically; the title "${title}" was not confirmed.`
       : `Couldn't verify: "${title}" was not found on the employer pages, linked board APIs, or sitemap checked. Listings may load with JavaScript or be on other pages, so confirm with the employer.`;
     return result('unverified', summary, evidence, { whatToDoNow: action });

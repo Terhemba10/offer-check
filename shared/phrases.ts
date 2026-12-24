@@ -11,15 +11,22 @@ export interface Flag {
 }
 
 const RULES: [FlagKind, string, RegExp][] = [
-  ['payment', 'Asks for a fee', /\b(?:registration|processing|application|training|placement|onboarding|verification|clearance|medical|visa|insurance|administrat(?:ive|ion)|security|refundable)\s+(?:fee|charge|deposit|payment)s?\b/gi],
+  ['payment', 'Asks for a fee', /\b(?:(?:registration|processing|application|training|placement|onboarding|verification|clearance|medical|visa|insurance|administrat(?:ive|ion)|security|refundable|exam(?:ination)?|screening|work permit|work)\s+){1,3}(?:fee|charge|deposit|payment)s?\b/gi],
   ['payment', 'Asks you to pay', /\b(?:pay|send|transfer|deposit|remit)\s+(?:us\s+|me\s+)?(?:(?:a|an|the)\s+)?(?:(?:sum|amount|fee)\s+of\s+)?(?:(?:[$£€₦₹]|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR)\s?\d[\d,.]*|money\b|(?:a |the )?(?:fee|deposit)\b)/gi],
   ['payment', 'Asks you to buy equipment', /\b(?:purchase|buy|pay for)\s+(?:your\s+|the\s+|a\s+)?(?:(?:work|office|training)\s+)?(?:equipment|laptop|software|starter kit|kit|materials|uniform)\b/gi],
+  ['payment', 'Requests use of your bank account', /\b(?:your|personal)\s+(?:personal\s+)?bank account\s+(?:is\s+)?(?:needed|required|necessary|must be used)\b/gi],
+  ['payment', 'Asks you to receive and transfer payments', /\b(?:receive|accept|collect)\s+(?:the\s+)?(?:payments?|funds?|money)\s+(?:into|in|to)\s+(?:your\s+)?personal account\b[^.!?\n]{0,80}\btransfer\b/gi],
+  ['payment', 'Offers commission for moving money', /\b(?:keep|keeping|retain|retaining)\s+(?:a\s+)?(?:\d+(?:\.\d+)?\s*%|ten percent|10 percent)\s+(?:of\s+(?:each|the)?\s*(?:payments?|transfers?|transactions?)\s+)?(?:as\s+)?commission\b/gi],
   ['payment', 'Mentions a payment method scammers use', /\b(?:gift\s?cards?|bitcoin|usdt|crypto(?:currency)?\s+(?:wallet|payment|deposit)|western union|moneygram|wire transfer)\b/gi],
   ['payment', 'Cheque or overpayment arrangement', /\b(?:we(?:'ll| will) send you a (?:check|cheque)|(?:deposit|cash) (?:the|this) (?:check|cheque))\b/gi],
   ['documents', 'Asks for bank or card details', /\b(?:bank(?:ing)? (?:account )?(?:details|information|info|login)|account number|routing number|(?:credit|debit|atm) card (?:details|number)|BVN|one[- ]time (?:password|code)|OTP)\b/gi],
   ['documents', 'Asks for identity documents', /\b(?:(?:copy|photo|scan|picture) of (?:your )?(?:passport|national id|ID card|driver'?s licen[cs]e)|social security number|SSN|passport number|national identification number|NIN)\b/g],
   ['documents', 'Asks for identity documents', /\b(?:send|share|provide|submit|attach|upload)\b[^.!?\n]{0,40}?\b(?:passport|national id|id card|driver'?s licen[cs]e)\b/gi],
   ['urgency', 'Pressures you to act fast', /\b(?:urgent(?:ly)?|immediately|immediate (?:response|action|start|payment)|act (?:now|fast|quickly)|within (?:the next )?(?:\d{1,2}|twenty[- ]four|forty[- ]eight) ?(?:hours?|hrs?)|limited (?:slots?|positions?|spaces?)|(?:slots?|positions?|spaces?) (?:are )?(?:limited|filling)|respond (?:today|asap)|before (?:it(?:'s| is) )?too late|offer expires|last chance)\b/gi],
+  ['process', 'Unsolicited contact about a job', /\bwe\s+(?:have\s+)?got\s+your\s+(?:phone\s+)?number\b/gi],
+  ['process', 'Asks you to start through WhatsApp', /\breply\s+(?:yes|start)\s+(?:on|via|through)\s+whats?\s?app\b(?:[^.!?\n]{0,30}\bstart\b)?/gi],
+  ['process', 'Promises high earnings for little work', /\b(?:earn|make)\s+(?:[$£€]\s?\d[\d,.]*|(?:AED|USD|GBP|EUR|NGN|INR|KES|GHS|ZAR)\s?\d[\d,.]*)\s+(?:daily|per day|a day)\b[^.!?\n]{0,80}\b(?:little|easy|simple)\s+work\b/gi],
+  ['process', 'Pays for rating or liking online content', /\b(?:rate|review|like)\s+(?:hotels?|videos?|posts?)(?:\s*\/\s*(?:rate|review|like)\s+(?:hotels?|videos?|posts?))*[^.!?\n]{0,60}\bfor\s+(?:money|cash|payment)\b/gi],
   ['process', 'Hiring through a chat app', /\b(?:interview|chat|contact|message|reach|text)\b[^.!?\n]{0,40}?\b(?:on|via|through)\s+(?:telegram|whats\s?app|signal|google hangouts|wickr)\b/gi],
   ['process', 'Offers a job without an interview', /\b(?:no interview (?:is )?(?:required|needed)|without (?:an |any )?interview)\b/gi],
 ];
@@ -40,7 +47,7 @@ export function findFlags(text: string): Flag[] {
       for (const match of sentence.matchAll(pattern)) {
         const phrase = match[0];
         const before = sentence.slice(0, match.index);
-        if ((kind === 'payment' || kind === 'documents') && DENIAL.test(before)) continue;
+        if (DENIAL.test(before)) continue;
         // "We pay $20 an hour" is salary, not a request.
         if (label === 'Asks you to pay' && /^pay\b/i.test(phrase) && EMPLOYER_PAYS.test(before)) continue;
         const key = `${label}|${phrase.toLowerCase()}`;

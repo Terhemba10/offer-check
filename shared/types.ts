@@ -32,6 +32,8 @@ export const NEXT_STEPS = [
   "Contact HR using details on the employer's official website to confirm the role and sender.",
   'Do not pay to apply, receive equipment, complete training, or start work.',
 ];
+export const WARNING_NEXT_STEP =
+  'Do not send money, documents or bank details, and stop replying until you have verified the employer.';
 
 export type Outcome = 'pass' | 'warning' | 'unverified' | 'info';
 

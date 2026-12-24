@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { ADVICE, NEXT_STEPS, STEP_LABELS, VERDICTS, type Run } from '../../../shared/types.ts';
+import {
+  ADVICE, NEXT_STEPS, STEP_LABELS, VERDICTS, WARNING_NEXT_STEP, type Run,
+} from '../../../shared/types.ts';
 import { api } from '../api.ts';
 import { Diagram } from '../Diagram.tsx';
 import { useRun } from '../useRun.ts';
@@ -36,7 +38,9 @@ function Verdict({ run }: { run: Run }) {
   const failed = run.steps.filter((s) => s.status === 'failed').map((s) => STEP_LABELS[s.name]);
   const unverified = run.steps.find((s) => s.name === 'report')?.output?.missing
     ?? run.steps.filter((s) => s.output?.outcome === 'unverified' && s.name !== 'report').map((s) => STEP_LABELS[s.name]);
-  const nextSteps = run.steps.find((s) => s.name === 'report')?.output?.nextSteps ?? NEXT_STEPS;
+  const hasWarnings = run.steps.some((step) => step.status === 'warning' || step.output?.outcome === 'warning');
+  const nextSteps = run.steps.find((s) => s.name === 'report')?.output?.nextSteps
+    ?? (hasWarnings ? [WARNING_NEXT_STEP, ...NEXT_STEPS.slice(0, 2)] : NEXT_STEPS);
   const extracted = run.steps.find((s) => s.name === 'extract')?.output?.extracted;
   const confirmationMessage =
     `Hello, I received a message from ${extracted?.senderEmail ?? run.senderEmail ?? '[sender email]'} about the ` +
@@ -52,23 +56,23 @@ function Verdict({ run }: { run: Run }) {
   }
   const tone = run.verdict === VERDICTS.warning ? 'warn' : run.verdict === VERDICTS.none ? 'ok' : '';
   return (
-    <div className={`panel notice ${tone} column`} role="status">
+    <div className={`panel notice ${tone} column report-panel`} role="status">
       <h2>{run.verdict}</h2>
       {failed.length > 0 && <p>Did not finish: {failed.join(', ')}. A failed check is not a pass.</p>}
       {failed.length === 0 && unverified.length > 0 && <p>Couldn't verify: {unverified.join(', ')}.</p>}
       {ADVICE.map((line) => <p key={line}><b>{line}</b></p>)}
       {nextSteps.length > 0 && (
-        <div>
-          <b>Next steps</b>
+        <section className="report-section">
+          <h3>Next steps</h3>
           <ol>{nextSteps.map((step) => <li key={step}>{step}</li>)}</ol>
-        </div>
+        </section>
       )}
-      <div>
+      <section className="report-section">
         <b>Message for the employer's official HR contact</b>
         <blockquote>{confirmationMessage}</blockquote>
         <button className="btn small" type="button" onClick={copyMessage}>Copy confirmation message</button>
         {copyStatus && <span className="muted" role="status"> {copyStatus}</span>}
-      </div>
+      </section>
     </div>
   );
 }

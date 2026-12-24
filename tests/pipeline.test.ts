@@ -54,6 +54,16 @@ describe('1. extract', () => {
   });
 
   it.each([
+    ['Job title: Backend Engineer, GitLab Orbit.', 'Backend Engineer, GitLab Orbit'],
+    ['Position: Account Executive, Commercial.', 'Account Executive, Commercial'],
+    ['Role: Senior / Staff Product Engineer.', 'Senior / Staff Product Engineer'],
+    ['Vacancy: Product Manager [Payments & Risk] at Acme Corp.', 'Product Manager [Payments & Risk]'],
+    ['Job title: Backend Engineer, GitLab Orbit. The team is growing.', 'Backend Engineer, GitLab Orbit'],
+  ])('preserves punctuation in labelled titles: %s', (text, expected) => {
+    expect(extract(text).jobTitle).toBe(expected);
+  });
+
+  it.each([
     ['Cloud Support Engineer Position at Canonical,', 'Cloud Support Engineer'],
     ['HR Analyst (note) at Qatar Energy,', 'HR Analyst'],
     ['Data Entry Clerk (remote) Position at Acme Corp.', 'Data Entry Clerk'],
@@ -235,8 +245,18 @@ describe('5. red flags', () => {
   });
   it.each([
     'We will never ask you to pay a registration fee.',
+    'We never ask for fees.',
     'There is no application fee.',
     'We pay $20 per hour and offer a pension.',
+    'Your salary will be paid to your bank account.',
+    'We never ask you to receive payments into your personal account and transfer them.',
+    'We never ask you to keep 10% commission.',
+    'We never ask you to rate hotels for money.',
+    'We never ask you to reply YES on WhatsApp to start.',
+    'We never ask you to pay a visa processing fee.',
+    'We never ask you to pay a security clearance fee.',
+    'We never require medical examination charges.',
+    'We do not ask for training fees.',
     'Please send your CV. Interviews take place at our office.',
   ])('does not flag: %s', (text) => expect(findFlags(text)).toEqual([]));
   it.each([
@@ -245,6 +265,17 @@ describe('5. red flags', () => {
     'Send a copy of your passport.',
     'Your interview will be on Telegram.',
     'Do not delay, pay the fee today.',
+    'Your bank account is needed to receive payments.',
+    'Receive payments into your personal account and transfer them.',
+    'You can keep 10% commission.',
+    'We got your number. Reply YES on WhatsApp to start today and earn AED 800 daily for little work.',
+    'Rate hotels / like videos for money.',
+    'Send your bank details before the interview.',
+    'Send a copy of your passport before the interview.',
+    'Pay a visa processing fee before the interview.',
+    'Pay a security clearance fee before the interview.',
+    'Pay a medical examination charge before the interview.',
+    'Pay a training fee before the interview.',
   ])('flags: %s', (text) => expect(findFlags(text).length).toBeGreaterThan(0));
 
   it.each([
@@ -300,6 +331,13 @@ describe('6. report', () => {
     const report = combine(steps([unknown, unknown, unknown, ok]));
     expect(report.output.nextSteps).toHaveLength(3);
     expect(report.output.whatToDoNow).toMatch(/official website/i);
+  });
+  it('puts the immediate protective action first when any warning exists', () => {
+    const report = combine(steps([unknown, unknown, unknown, warn]));
+    expect(report.verdict).toBe('Warning signs found');
+    expect(report.output.nextSteps?.[0]).toBe(
+      'Do not send money, documents or bank details, and stop replying until you have verified the employer.',
+    );
   });
   it('never says safe or genuine', () => {
     const text = JSON.stringify([combine(steps([ok, ok, ok, ok])), combine(steps([warn, ok, ok, ok]))]);
