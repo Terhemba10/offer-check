@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.localdb/
+.localdb-test/
+.env
+*.log

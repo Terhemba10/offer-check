@@ -1,0 +1,93 @@
+import { FREE_EMAIL_DOMAINS, NOT_EMPLOYER_SITES, registrableDomain } from './domains.ts';
+import { findFlags } from './phrases.ts';
+import type { Extracted } from './types.ts';
+
+/** Returns a clean http(s) URL, or null. Adds https:// when no scheme is given. */
+export function normaliseWebsite(value: string): string | null {
+  const text = value.trim();
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (!url.hostname.includes('.') && !url.hostname.startsWith('[')) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+const EMAIL = /[A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,}/gi;
+const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"'()\[\]]+/gi;
+
+const NAME = String.raw`([A-Z][A-Za-z0-9&'\-]*(?:[ \t]+(?:[A-Z&][A-Za-z0-9&'\-]*|of|and)){0,4})`;
+const COMPANY_PATTERNS = [
+  new RegExp(String.raw`(?:^|\n)\s*(?:Company|Employer|Organi[sz]ation)\s*(?:Name)?\s*:\s*${NAME}`),
+  new RegExp(String.raw`\b(?:[Pp]osition|[Rr]ole|[Jj]ob|[Ii]nternship|[Vv]acancy)\b[^.\n]{0,50}?\b(?:at|with)\s+${NAME}`),
+  new RegExp(String.raw`\b(?:on behalf of|[Ww]elcome to|[Jj]oin(?:ing)?|[Oo]ffer (?:of employment )?from)\s+${NAME}`),
+  new RegExp(String.raw`${NAME}\s+is\s+(?:currently\s+)?(?:hiring|recruiting|looking for)\b`),
+  new RegExp(String.raw`\b(?:[Ff]rom|[Aa]t|[Ww]ith)\s+${NAME}(?=[,.]|\s+(?:HR|Recruitment|Recruiting|Talent|Human Resources)\b)`),
+  new RegExp(String.raw`\n\s*${NAME}\s+(?:HR|Recruitment|Recruiting|Talent(?: Acquisition)?|Human Resources)(?:\s+(?:Team|Department))?\s*(?=\n|$)`),
+];
+const NOT_A_COMPANY = /^(?:the|our|your|a|an|this|we|i|dear|hello|hi|home|telegram|whatsapp|hr|human|team|monday|tuesday|wednesday|thursday|friday)\b/i;
+
+const TITLE_PATTERNS = [
+  /(?:^|\n)\s*(?:Job Title|Position|Role|Designation)\s*:\s*([^\n]{3,80})/i,
+  /\b(?:position|role|post|job) of (?:an? |the )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)(?=\s+(?:at|with|in|for|from)\b|[.,;:!\n(]|$)/,
+  /\b(?:for|as) (?:the |an? |our )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)\s+(?:position|role|job|vacancy|opening|internship)\b/,
+  /\b(?:hiring|looking for|recruiting) (?:an? )?([A-Z][A-Za-z0-9\/&\-]*(?: [A-Z][A-Za-z0-9\/&\-]*){0,4})/,
+];
+
+const titleCase = (s: string) => s.replace(/(^|-)([a-z])/g, (_m, a, c) => a + c.toUpperCase());
+
+const firstMatch = (patterns: RegExp[], text: string, accept: (v: string) => boolean): string | null => {
+  for (const pattern of patterns) {
+    const value = pattern.exec(text)?.[1]?.trim().replace(/[\s,.\-]+$/, '');
+    if (value && accept(value)) return value;
+  }
+  return null;
+};
+
+export interface Corrections {
+  senderEmail?: string | null;
+  website?: string | null;
+  company?: string | null;
+}
+
+export function extract(text: string, given: Corrections = {}): Extracted {
+  const fromLine = /(?:^|\n)\s*From\s*:[^\n]*?([A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,})/i.exec(text)?.[1];
+  const senderEmail = (given.senderEmail || fromLine || null)?.toLowerCase() ?? null;
+  const senderDomain = senderEmail?.split('@')[1] ?? null;
+
+  const links = [...new Set(
+    [...text.replace(EMAIL, ' ').matchAll(LINK)]
+      .map((m) => normaliseWebsite(m[0].replace(/[.,;:!?]+$/, '')))
+      .filter((u): u is string => u !== null),
+  )].slice(0, 20);
+
+  const employerLink = links.find((link) => {
+    const domain = registrableDomain(link);
+    return domain !== null && !NOT_EMPLOYER_SITES.has(domain);
+  });
+  const website = given.website || (employerLink ? new URL(employerLink).origin + '/' : null);
+
+  let company = given.company || firstMatch(COMPANY_PATTERNS, text, (v) => v.length > 1 && !NOT_A_COMPANY.test(v));
+  if (!company) {
+    // Fall back to the name in a domain that is not a free mail service.
+    const domain = website ? registrableDomain(website) : senderDomain && registrableDomain(senderDomain);
+    if (domain && !FREE_EMAIL_DOMAINS.has(domain)) company = titleCase(domain.split('.')[0]!);
+  }
+
+  const flags = findFlags(text);
+  return {
+    company,
+    jobTitle: firstMatch(TITLE_PATTERNS, text, (v) => v.length > 2),
+    senderEmail,
+    senderDomain,
+    website,
+    websiteSource: given.website ? 'you' : website ? 'message' : null,
+    links,
+    moneyRequests: flags.filter((f) => f.kind === 'payment').map((f) => f.phrase),
+    documentRequests: flags.filter((f) => f.kind === 'documents').map((f) => f.phrase),
+  };
+}
