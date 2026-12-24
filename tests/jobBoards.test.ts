@@ -186,6 +186,69 @@ describe('public job boards', () => {
     }));
   });
 
+  it('checks the supplied unlinked domain-name board only through its known API', async () => {
+    const api = 'https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=false';
+    const posting = 'https://job-boards.greenhouse.io/gitlab/jobs/8771512002';
+    const calls: { url: string; options?: Parameters<SafeFetch>[1] }[] = [];
+    const fetch = mockFetch({
+      'https://about.gitlab.com/': home('<h1>GitLab</h1>'),
+      [api]: {
+        status: 200,
+        body: JSON.stringify({
+          jobs: [{
+            title: 'Account Executive, Commercial',
+            absolute_url: posting,
+          }],
+        }),
+      },
+    }, calls);
+    const info = extract('Job title: Account Executive, Commercial', { website: 'https://about.gitlab.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal, jobPostingUrl: posting });
+
+    expect(calls).toContainEqual(expect.objectContaining({ url: api }));
+    expect(calls.some((call) => call.url === posting)).toBe(false);
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toMatch(/appears on the "gitlab" board at Greenhouse/i);
+    expect(result.output.summary).toMatch(/website does not link.*ownership is unconfirmed/i);
+    expect(result.output.whatToDoNow).toMatch(/ask HR/i);
+    expect(result.evidence).toContainEqual(expect.objectContaining({
+      label: 'Possible listing on an unlinked domain-name board; ownership is unconfirmed',
+      quote: posting,
+    }));
+  });
+
+  it('says when the role is absent from the unlinked domain-name board', async () => {
+    const api = 'https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=false';
+    const posting = 'https://job-boards.greenhouse.io/gitlab/jobs/8771512002';
+    const fetch = mockFetch({
+      'https://about.gitlab.com/': home('<h1>GitLab</h1>'),
+      [api]: {
+        status: 200,
+        body: JSON.stringify({
+          jobs: [{ title: 'Other Role', absolute_url: 'https://job-boards.greenhouse.io/gitlab/jobs/other' }],
+        }),
+      },
+    });
+    const info = extract('Job title: Account Executive, Commercial', { website: 'https://about.gitlab.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal, jobPostingUrl: posting });
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toMatch(/was not listed on the unlinked Greenhouse board "gitlab"/i);
+  });
+
+  it('does not fetch a domain-name board when its slug differs from the employer', async () => {
+    const posting = 'https://job-boards.greenhouse.io/notgitlab/jobs/8771512002';
+    const calls: { url: string; options?: Parameters<SafeFetch>[1] }[] = [];
+    const fetch = mockFetch({
+      'https://about.gitlab.com/': home('<h1>GitLab</h1>'),
+    }, calls);
+    const info = extract('Job title: Account Executive, Commercial', { website: 'https://about.gitlab.com/' });
+    const result = await createCareersPage(fetch)({ text: '', info, signal, jobPostingUrl: posting });
+    expect(result.output.outcome).toBe('unverified');
+    expect(result.output.summary).toMatch(/link is not on the employer's site/i);
+    expect(calls.some((call) => call.url === posting)).toBe(false);
+    expect(calls.some((call) => call.url.includes('boards-api.greenhouse.io/v1/boards/notgitlab/'))).toBe(false);
+  });
+
   it('finds title words in a job URL listed by the employer sitemap', async () => {
     const sitemapUrl = 'https://acme.com/sitemap.xml';
     const posting = 'https://acme.com/jobs/cloud-support-engineer-london';

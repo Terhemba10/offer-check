@@ -4,7 +4,7 @@ import { BlockedAddressError, TooLargeError, type FetchResult, type SafeFetch } 
 import { isLookalike } from './senderDomain.ts';
 import { result, type Check } from './types.ts';
 import {
-  discoverLinkedBoards, fetchBoardJobs, guessedGreenhouseBoard, isGenericSingleWordTitle,
+  discoverLinkedBoards, domainNameBoardForPostingUrl, fetchBoardJobs, guessedGreenhouseBoard, isGenericSingleWordTitle,
   isLinkedBoardPostingUrl, jobTitlesMatch, meaningfulTitleWords, sitemapPathHasTitle, titleKey,
   type BoardFetchResult, type LinkedBoard,
 } from './jobBoards.ts';
@@ -254,29 +254,38 @@ export function createCareersPage(fetch: SafeFetch): Check {
         .map((board) => [`${board.provider}:${board.slug}`, board] as const))).values()];
     const careerEvidenceLinks = [...internalLinks, ...boards.map((board) => board.pageUrl)];
     let directPostingLookup: Promise<FetchResult | null> | null = null;
+    let unlinkedDomainBoard: LinkedBoard | null = null;
     if (jobPostingUrl) {
       const postingDomain = registrableDomain(jobPostingUrl);
       const onEmployerSite = Boolean(postingDomain && postingDomain === homeDomain);
       const onLinkedBoard = isLinkedBoardPostingUrl(jobPostingUrl, boards);
-      if (!onEmployerSite && !onLinkedBoard) {
+      unlinkedDomainBoard = !onEmployerSite && !onLinkedBoard
+        ? domainNameBoardForPostingUrl(jobPostingUrl, info.website, boards)
+        : null;
+      if (!onEmployerSite && !onLinkedBoard && !unlinkedDomainBoard) {
         const lookalike = Boolean(postingDomain && homeDomain && isLookalike(postingDomain, homeDomain));
         const postingEvidence = [...evidence, { label: 'Job posting link', quote: jobPostingUrl }];
         return result(lookalike ? 'warning' : 'unverified',
           `The job posting link is not on the employer's site${lookalike ? ' and its domain looks like the employer domain.' : '.'}`,
           postingEvidence, lookalike ? {} : { whatToDoNow: actionFor(info.website, careerEvidenceLinks) });
       }
-      directPostingLookup = fetch(jobPostingUrl, { signal, timeoutMs: 6_000, maxBytes: 4_000_000 })
-        .then((response) => response.status === 200 ? response : null)
-        .catch((error) => {
-          if (signal.aborted) throw error;
-          return null;
-        });
+      if (!unlinkedDomainBoard) {
+        directPostingLookup = fetch(jobPostingUrl, { signal, timeoutMs: 6_000, maxBytes: 4_000_000 })
+          .then((response) => response.status === 200 ? response : null)
+          .catch((error) => {
+            if (signal.aborted) throw error;
+            return null;
+          });
+      }
     }
 
-    const [linkedJobs, sitemapUrls, directPosting] = await Promise.all([
+    const [linkedJobs, sitemapUrls, directPosting, unlinkedDomainBoardResult] = await Promise.all([
       Promise.all(boards.map((board) => fetchBoardJobs(fetch, board, title, signal))),
       sitemapJobUrls(fetch, info.website, title, signal),
       directPostingLookup ?? Promise.resolve(null),
+      unlinkedDomainBoard
+        ? fetchBoardJobs(fetch, unlinkedDomainBoard, title, signal)
+        : Promise.resolve(null),
     ]);
     const boardIssues = linkedJobs.filter((board) => board.error);
     for (const checked of linkedJobs) {
@@ -292,7 +301,9 @@ export function createCareersPage(fetch: SafeFetch): Check {
       : '';
     if (jobPostingUrl) {
       evidence.push({
-        label: directPosting ? 'Job posting link checked' : 'Job posting link could not be opened',
+        label: unlinkedDomainBoard
+          ? 'Unlinked domain-name board posting link'
+          : directPosting ? 'Job posting link checked' : 'Job posting link could not be opened',
         quote: jobPostingUrl,
       });
     }
@@ -312,22 +323,53 @@ export function createCareersPage(fetch: SafeFetch): Check {
       return result('pass', `A linked job board has an open posting for "${title}". This does not prove the message came from the employer.${boardIssueSuffix}`, evidence);
     }
 
+    let unlinkedBoardNote = '';
+    if (unlinkedDomainBoard && unlinkedDomainBoardResult) {
+      const provider = providerLabel[unlinkedDomainBoard.provider];
+      if (unlinkedDomainBoardResult.error) {
+        unlinkedBoardNote = `The unlinked ${provider} board "${unlinkedDomainBoard.slug}" could not be read (${unlinkedDomainBoardResult.error}); ownership is unconfirmed.`;
+        evidence.push({
+          label: `${provider} domain-name board could not be read`,
+          quote: `${unlinkedDomainBoard.pageUrl} (${unlinkedDomainBoardResult.error})`,
+        });
+      } else {
+        const possible = unlinkedDomainBoardResult.jobs.find((job) => jobTitlesMatch(job.title, title));
+        if (possible) {
+          evidence.push({
+            label: 'Possible listing on an unlinked domain-name board; ownership is unconfirmed',
+            quote: possible.url,
+          });
+          return result(
+            'unverified',
+            `Couldn't verify: the role "${title}" appears on the "${unlinkedDomainBoard.slug}" board at ${provider}, but the employer's website does not link to that board, so ownership is unconfirmed. Ask HR to confirm the role and posting.`,
+            evidence,
+            { whatToDoNow: actionFor(info.website, careerEvidenceLinks, 'Ask HR through contact details on the employer site to confirm that the role and posting belong to the employer.') },
+          );
+        }
+        unlinkedBoardNote = `The role "${title}" was not listed on the unlinked ${provider} board "${unlinkedDomainBoard.slug}"; the employer's website does not link to that board.`;
+        evidence.push({
+          label: `Role not found on unlinked ${provider} domain-name board`,
+          quote: unlinkedDomainBoard.pageUrl,
+        });
+      }
+    }
+
     const sitemapMatch = sitemapUrls.find((url) => sitemapPathHasTitle(url, title));
     if (sitemapMatch) {
       evidence.push({ label: 'Job URL found in the employer sitemap', quote: sitemapMatch });
-      return result('pass', `The employer sitemap lists a job URL matching "${title}". This does not prove the message came from the employer.${boardIssueSuffix}`, evidence);
+      return result('pass', `The employer sitemap lists a job URL matching "${title}". This does not prove the message came from the employer.${boardIssueSuffix} ${unlinkedBoardNote}`.trim(), evidence);
     }
 
     const match = [home, ...pages].find((page) => mentionsTitle(visibleText(page.body), title));
     if (match) {
       evidence.push({ label: 'Job title found on', quote: match.url });
-      return result('pass', `The website mentions "${title}". This does not prove the message came from them.${boardIssueSuffix}`, evidence);
+      return result('pass', `The website mentions "${title}". This does not prove the message came from them.${boardIssueSuffix} ${unlinkedBoardNote}`.trim(), evidence);
     }
 
     const greenhouseGuess = guessedGreenhouseBoard(info.website);
     let guessedBoardIssue: string | null = null;
     const hasLinkedGreenhouseBoard = boards.some((board) => board.provider === 'greenhouse');
-    if (greenhouseGuess && hasLinkedGreenhouseBoard && !boards.some((board) =>
+    if (!unlinkedDomainBoard && greenhouseGuess && hasLinkedGreenhouseBoard && !boards.some((board) =>
       board.provider === greenhouseGuess.provider && board.slug === greenhouseGuess.slug)) {
       const guessedResult = await fetchBoardJobs(fetch, greenhouseGuess, title, signal);
       if (guessedResult.error) {
@@ -371,10 +413,10 @@ export function createCareersPage(fetch: SafeFetch): Check {
       ...(guessedBoardIssue ? [guessedBoardIssue] : []),
     ];
     const summary = boardIssueDetails.length
-      ? `Couldn't verify: These board checks could not be completed: ${boardIssueDetails.join('; ')} The title "${title}" was not confirmed in accessible sources.`
+      ? `Couldn't verify: These board checks could not be completed: ${boardIssueDetails.join('; ')} The title "${title}" was not confirmed in accessible sources. ${unlinkedBoardNote}`
       : jsRequired
       ? `Couldn't verify: some careers listings need JavaScript or load dynamically; the title "${title}" was not confirmed.`
-      : `Couldn't verify: "${title}" was not found on the employer pages, linked board APIs, or sitemap checked. Listings may load with JavaScript or be on other pages, so confirm with the employer.`;
+      : `Couldn't verify: "${title}" was not found on the employer pages, linked board APIs, or sitemap checked. Listings may load with JavaScript or be on other pages, so confirm with the employer. ${unlinkedBoardNote}`;
     return result('unverified', summary, evidence, { whatToDoNow: action });
   };
 }

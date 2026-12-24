@@ -287,3 +287,20 @@ export function isLinkedBoardPostingUrl(url: string, boards: LinkedBoard[]): boo
     return false;
   }
 }
+
+/** Returns a supported, unlinked board only when its slug matches the employer's domain name. */
+export function domainNameBoardForPostingUrl(
+  url: string,
+  website: string,
+  linkedBoards: LinkedBoard[],
+): LinkedBoard | null {
+  try {
+    const parsed = providerAndSlug(new URL(url));
+    const domainName = registrableDomain(website)?.split('.')[0]?.toLowerCase();
+    if (!parsed || !domainName || parsed.slug !== domainName) return null;
+    if (linkedBoards.some((board) => board.provider === parsed.provider && board.slug === parsed.slug)) return null;
+    return { ...parsed, pageUrl: boardPageUrl(parsed.provider, parsed.slug) };
+  } catch {
+    return null;
+  }
+}

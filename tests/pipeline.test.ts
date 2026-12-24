@@ -85,6 +85,19 @@ describe('1. extract', () => {
   });
 
   it.each([
+    ['we are hiring for the role of Backend Engineer, GitLab Orbit at GitLab.', 'Backend Engineer, GitLab Orbit'],
+    ['role of Account Executive, Commercial at Cloudflare.', 'Account Executive, Commercial'],
+    ['position of Backend Engineer, GitLab Orbit at GitLab.', 'Backend Engineer, GitLab Orbit'],
+    ['role of Senior Engineer - Platform at Acme.', 'Senior Engineer - Platform'],
+    ['role of Senior / Staff Engineer at Acme.', 'Senior / Staff Engineer'],
+    ['role of Senior Engineer & Platform Lead at Acme.', 'Senior Engineer & Platform Lead'],
+    ['role of Product Manager [Payments & Risk] at Acme.', 'Product Manager [Payments & Risk]'],
+    ['role of Driver, based in Doha', 'Driver'],
+  ])('keeps capitalized role-of title qualifiers: %s', (text, expected) => {
+    expect(extract(text).jobTitle).toBe(expected);
+  });
+
+  it.each([
     'Meet us at Google',
     'Thank you for your time at Toast',
   ])('does not extract a title from an ordinary sentence: %s', (text) => {
