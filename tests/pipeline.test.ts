@@ -30,6 +30,21 @@ describe('1. extract', () => {
     expect(info.moneyRequests).toContain('registration fee');
   });
 
+  it.each([
+    ['Job title', 'Data Entry Clerk'],
+    ['POSITION', 'Data Entry Clerk'],
+    ['Role', 'Data Entry Clerk'],
+    ['vacancy', 'Data Entry Clerk'],
+  ])('extracts a mid-sentence %s label and stops at punctuation', (label, expected) => {
+    const info = extract(`Hello, ${label}: ${expected}. More details follow on the next line.`);
+    expect(info.jobTitle).toBe(expected);
+  });
+
+  it.each(['Job title', 'Position', 'Role', 'Vacancy'])('extracts %s labels on their own line', (label) => {
+    const info = extract(`Hello,\n${label}: Data Entry Clerk\nPlease reply to this message.`);
+    expect(info.jobTitle).toBe('Data Entry Clerk');
+  });
+
   it('prefers what the user corrected', () => {
     const info = extract(MESSAGE, { company: 'Initech', website: 'https://initech.com/', senderEmail: 'a@initech.com' });
     expect(info).toMatchObject({ company: 'Initech', websiteSource: 'you', senderDomain: 'initech.com' });

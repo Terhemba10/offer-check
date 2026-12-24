@@ -32,6 +32,7 @@ const COMPANY_PATTERNS = [
 const NOT_A_COMPANY = /^(?:the|our|your|a|an|this|we|i|dear|hello|hi|home|telegram|whatsapp|hr|human|team|monday|tuesday|wednesday|thursday|friday)\b/i;
 
 const TITLE_PATTERNS = [
+  /\b(?:Job\s+Title|Position|Role|Vacancy)\s*:\s*([^\p{P}\n]{3,80})/iu,
   /(?:^|\n)\s*(?:Job Title|Position|Role|Designation)\s*:\s*([^\n]{3,80})/i,
   /\b(?:position|role|post|job) of (?:an? |the )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)(?=\s+(?:at|with|in|for|from)\b|[.,;:!\n(]|$)/,
   /\b(?:for|as) (?:the |an? |our )?([A-Z][A-Za-z0-9\/&\- ]{2,60}?)\s+(?:position|role|job|vacancy|opening|internship)\b/,
