@@ -1,4 +1,5 @@
 import { FREE_EMAIL_DOMAINS, registrableDomain } from '../../shared/domains.ts';
+import { isRewardMessage, REWARD_UNVERIFIED_ACTION } from '../../shared/rewards.ts';
 import type { Evidence } from '../../shared/types.ts';
 import { BlockedAddressError, type SafeFetch } from '../net/safeFetch.ts';
 import { result, type Check } from './types.ts';
@@ -46,14 +47,17 @@ export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check
     }
   }
 
-  return async ({ info, signal }) => {
+  return async ({ info, signal, text }) => {
+    const rewardMessage = isRewardMessage(text);
     const senderDomain = info.senderDomain ? registrableDomain(info.senderDomain) : null;
     const domains = [...new Set([info.senderDomain, info.website]
       .map((value) => (value ? registrableDomain(value) : null))
       .filter((d): d is string => d !== null && !FREE_EMAIL_DOMAINS.has(d)))];
     if (domains.length === 0) {
       return result('unverified', "Couldn't verify: there is no company domain to look up.", [], {
-        whatToDoNow: "Find the employer's official website independently, then ask HR to confirm the sender and role.",
+        whatToDoNow: rewardMessage
+          ? REWARD_UNVERIFIED_ACTION
+          : "Find the employer's official website independently, then ask HR to confirm the sender and role.",
       });
     }
 
@@ -84,7 +88,9 @@ export function createDomainAge(fetch: SafeFetch, now = () => Date.now()): Check
       return result('warning', `${unregisteredSender.join(' and ')} does not appear to be registered.`, evidence);
     }
     if (unknown) return result('unverified', "Couldn't verify the age of every domain.", evidence, {
-      whatToDoNow: "Open the employer's official website and confirm the domain with its HR contact.",
+      whatToDoNow: rewardMessage
+        ? REWARD_UNVERIFIED_ACTION
+        : "Open the employer's official website and confirm the domain with its HR contact.",
     });
     return result('pass', `Registered more than ${NEW_DOMAIN_DAYS} days ago. Age alone does not prove who owns it.`, evidence);
   };

@@ -1,4 +1,5 @@
 import { registrableDomain } from '../../shared/domains.ts';
+import { isRewardMessage, REWARD_UNVERIFIED_ACTION } from '../../shared/rewards.ts';
 import type { Evidence } from '../../shared/types.ts';
 import { BlockedAddressError, TooLargeError, type FetchResult, type SafeFetch } from '../net/safeFetch.ts';
 import { isLookalike } from './senderDomain.ts';
@@ -188,7 +189,13 @@ const providerLabel: Record<LinkedBoard['provider'], string> = {
 };
 
 export function createCareersPage(fetch: SafeFetch): Check {
-  return async ({ info, signal, jobPostingUrl }) => {
+  return async ({ info, signal, jobPostingUrl, text }) => {
+    if (isRewardMessage(text)) return result(
+      'unverified',
+      "This message is about a reward rather than a job, so a careers-page check does not apply.",
+      [],
+      { whatToDoNow: REWARD_UNVERIFIED_ACTION },
+    );
     if (!info.website) return result('unverified', "Couldn't verify: no company website was given or found.", [], {
       whatToDoNow: actionFor(null, []),
     });

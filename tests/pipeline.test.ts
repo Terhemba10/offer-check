@@ -7,6 +7,7 @@ import { combine } from '../server/pipeline/report.ts';
 import { checkSenderDomain } from '../server/pipeline/senderDomain.ts';
 import { extract } from '../shared/extract.ts';
 import { findFlags } from '../shared/phrases.ts';
+import { REWARD_NEXT_STEPS, REWARD_VERIFICATION_NOTE, REWARD_WARNING_NEXT_STEP } from '../shared/rewards.ts';
 import { CHECK_STEPS, STEP_NAMES, type Step, type StepStatus, type Outcome } from '../shared/types.ts';
 import { MESSAGE } from './helpers.ts';
 
@@ -186,6 +187,41 @@ describe('2. sender domain', () => {
     expect(checkSenderDomain('notifications.ashbyhq.com', 'https://sophos.com/', 'you').output.outcome)
       .toBe('unverified');
   });
+
+  it('accepts the matching Tremendous sender and reward link', () => {
+    const text = 'To access your gift card, please follow the link below https://reward.tremendous.com/rewards/claim';
+    const info = extract(text, { senderEmail: 'rewards@reward.tremendous.com' });
+    const out = checkSenderDomain(info.senderDomain, info.website, info.websiteSource, true, info.links);
+    expect(out.output.outcome).toBe('pass');
+    expect(out.output.summary).toMatch(/matches the reward link domain/i);
+  });
+
+  it.each([
+    ['tremendous-rewards.com', 'https://tremendous-rewards.com/claim'],
+    ['amaz0n-gifts.com', 'https://amaz0n-gifts.com/claim'],
+  ])('warns on reward-provider lookalike %s even when the link matches it', (sender, link) => {
+    const info = extract(`Claim your gift card: ${link}`, { senderEmail: `rewards@${sender}` });
+    const out = checkSenderDomain(info.senderDomain, info.website, info.websiteSource, true, info.links);
+    expect(out.output.outcome).toBe('warning');
+    expect(out.output.summary).toMatch(/looks like the reward provider/i);
+  });
+
+  it('does not warn based on a hyphen alone in a matching reward domain', () => {
+    const info = extract('Claim your reward at https://tremendous-notices.com/claim', {
+      senderEmail: 'rewards@tremendous-notices.com',
+    });
+    expect(checkSenderDomain(info.senderDomain, info.website, info.websiteSource, true, info.links).output.outcome)
+      .toBe('pass');
+  });
+
+  it('warns when a reward sender does not match the claim-link domain', () => {
+    const info = extract('Your reward is ready: https://claim-example.com/reward', {
+      senderEmail: 'rewards@sender-example.com',
+    });
+    const out = checkSenderDomain(info.senderDomain, info.website, info.websiteSource, true, info.links);
+    expect(out.output.outcome).toBe('warning');
+    expect(out.output.summary).toMatch(/does not match the reward link domain/i);
+  });
 });
 
 describe('3. domain age', () => {
@@ -254,6 +290,14 @@ describe('4. careers page', () => {
     const out = await run({ 'https://acme.com/': home, 'https://acme.com/careers': [200, `${filler}<li>Data Entry  Clerk</li>`] });
     expect(out.output.outcome).toBe('pass');
   });
+  it('does not give job-career instructions for reward messages', async () => {
+    const text = 'To access your gift card, please follow the link below https://reward.tremendous.com/claim';
+    const out = await createCareersPage(web({}))(ctx(text));
+    expect(out.output.outcome).toBe('unverified');
+    expect(out.output.summary).toMatch(/reward rather than a job/i);
+    expect(out.output.whatToDoNow).toMatch(/whoever sent the reward/i);
+    expect(out.output.whatToDoNow).not.toMatch(/HR|careers/i);
+  });
   it('cannot verify when a readable careers page does not mention it', async () => {
     const out = await run({ 'https://acme.com/': home, 'https://acme.com/careers': [200, `${filler}<li>Chef</li>`] });
     expect(out.output.outcome).toBe('unverified');
@@ -307,6 +351,9 @@ describe('5. red flags', () => {
     'We will never ask you to pay an activation fee.',
     'We never ask for fees.',
     'There is no application fee.',
+    'To access your gift card, please follow the link below https://reward.tremendous.com/rewards/claim.',
+    'We support Bitcoin and USDT payments.',
+    'Western Union, MoneyGram and wire transfers are supported.',
     'We pay $20 per hour and offer a pension.',
     'We pay QAR 5,000 a month.',
     'Salary QAR 9,000.',
@@ -326,6 +373,10 @@ describe('5. red flags', () => {
   ])('does not flag: %s', (text) => expect(findFlags(text)).toEqual([]));
   it.each([
     'Kindly send $200 for your work permit.',
+    'Buy five gift cards and send me the codes.',
+    'Pay the fee by Western Union.',
+    'Send it to our bitcoin wallet.',
+    'Share the photos of your gift cards with me.',
     'To start work, send 0.002 BTC activation fee to the wallet below. Act now',
     'Pay a joining fee before starting.',
     'Send a membership deposit to unlock your account.',
@@ -379,7 +430,7 @@ describe('5. red flags', () => {
     ['fee', 'Please pay a registration fee of $50 to secure this job.', 'hr@acme.com', 'https://acme.com/'],
     ['visa charges plus Gmail', 'Please pay visa charges before we issue your offer.', 'hr@gmail.com', 'https://acme.com/'],
     ['security deposit plus lookalike sender', 'Pay a security deposit before starting work.', 'hr@acme-careers.com', 'https://acme.com/'],
-    ['USDT task scam', 'Complete simple tasks and receive your salary in USDT.', 'hr@acme.com', 'https://acme.com/'],
+    ['USDT task scam', 'Complete simple tasks and deposit 100 USDT to unlock the next set.', 'hr@acme.com', 'https://acme.com/'],
     ['cheque for equipment', "We'll send you a cheque; deposit it and buy work equipment from our vendor.", 'hr@acme.com', 'https://acme.com/'],
   ])('keeps a warning for the %s scam example', async (_name, text, senderEmail, website) => {
     const info = extract(text, { senderEmail, website });
@@ -428,6 +479,18 @@ describe('6. report', () => {
     const report = combine(steps([unknown, unknown, unknown, ok]));
     expect(report.output.nextSteps).toHaveLength(3);
     expect(report.output.whatToDoNow).toMatch(/official website/i);
+  });
+  it('adds reward-specific next steps and a verification note when matching domains are established', () => {
+    const report = combine(steps([ok, ok, ok, ok]), 'Your gift card reward is ready.');
+    expect(report.verdict).toBe('No warning signs found in the checks that ran');
+    expect(report.output.summary).toContain(REWARD_VERIFICATION_NOTE);
+    expect(report.output.nextSteps).toEqual(REWARD_NEXT_STEPS);
+    expect(report.output.nextSteps?.join(' ')).not.toMatch(/HR|careers/i);
+  });
+  it('uses reward-specific advice when a reward message has warnings', () => {
+    const report = combine(steps([warn, ok, ok, ok]), 'Claim your gift card reward.');
+    expect(report.output.nextSteps?.[0]).toBe(REWARD_WARNING_NEXT_STEP);
+    expect(report.output.nextSteps?.join(' ')).not.toMatch(/HR|careers/i);
   });
   it('puts the immediate protective action first when any warning exists', () => {
     const report = combine(steps([unknown, unknown, unknown, warn]));

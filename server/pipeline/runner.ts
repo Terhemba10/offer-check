@@ -122,7 +122,7 @@ export function createRunner(store: Store, checks: Checks, bus: EventEmitter, op
 
       const ready = CHECK_STEPS.every((name) => finished(step(run, name).status));
       if (ready && !finished(step(run, 'report').status)) {
-        await runStep(runId, 'report', async () => ({ output: combine(run.steps).output, evidence: [] }));
+        await runStep(runId, 'report', async () => ({ output: combine(run.steps, run.inputText).output, evidence: [] }));
         run = await load(runId);
       }
     }
@@ -132,7 +132,7 @@ export function createRunner(store: Store, checks: Checks, bus: EventEmitter, op
   async function settle(run: Run): Promise<void> {
     const complete = run.steps.every((s) => finished(s.status));
     // Until the report step has finished, "no warnings" can never be claimed.
-    let { verdict } = combine(run.steps);
+    let { verdict } = combine(run.steps, run.inputText);
     if (!complete && verdict === VERDICTS.none) verdict = VERDICTS.incomplete;
     await store.finishRun(run.id, complete ? 'complete' : 'incomplete', verdict);
     bus.emit('change', run.id);

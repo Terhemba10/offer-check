@@ -1,4 +1,5 @@
 import { FREE_EMAIL_DOMAINS, registrableDomain } from '../../shared/domains.ts';
+import { isRewardMessage, REWARD_UNVERIFIED_ACTION } from '../../shared/rewards.ts';
 import { result, type Check, type CheckResult } from './types.ts';
 
 const HIRING_PLATFORM_DOMAINS = new Set([
@@ -6,6 +7,21 @@ const HIRING_PLATFORM_DOMAINS = new Set([
   'smartrecruiters.com', 'myworkday.com', 'icims.com', 'successfactors.com', 'bamboohr.com', 'jobvite.com',
   'teamtailor-mail.com', 'indeed.com', 'linkedin.com', 'bayt.com', 'naukrigulf.com', 'wellfound.com',
 ]);
+const REWARD_BRAND_DOMAINS = [
+  'tremendous.com', 'tangocard.com', 'amazon.com', 'paypal.com', 'apple.com', 'google.com', 'microsoft.com',
+];
+
+function looksLikeRewardBrand(sender: string): string | null {
+  const label = sender.split('.')[0]!.toLowerCase();
+  const prefix = label.split('-')[0]!;
+  for (const domain of REWARD_BRAND_DOMAINS) {
+    const brand = domain.split('.')[0]!;
+    // "tremendous-rewards" imitates the provider. A hyphen by itself is not enough.
+    if (prefix === brand && label === `${brand}-rewards`) return domain;
+    if (prefix !== brand && isLookalike(prefix, brand)) return domain;
+  }
+  return null;
+}
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -33,14 +49,37 @@ export function isLookalike(sender: string, site: string): boolean {
 }
 
 export function checkSenderDomain(senderDomain: string | null, website: string | null,
-  websiteSource: 'you' | 'message' | null): CheckResult {
+  websiteSource: 'you' | 'message' | null, rewardMessage = false, links: string[] = []): CheckResult {
   if (!senderDomain) return result('unverified', "Couldn't verify: no sender email was given.", [], {
-    whatToDoNow: "Ask the recruiter to email you from the employer's official company-domain address.",
+    whatToDoNow: rewardMessage
+      ? REWARD_UNVERIFIED_ACTION
+      : "Ask the recruiter to email you from the employer's official company-domain address.",
   });
   const sender = registrableDomain(senderDomain) ?? senderDomain;
   if (FREE_EMAIL_DOMAINS.has(sender)) {
     return result('warning', 'The sender uses a free email service, not a company domain.',
       [{ label: 'Free email provider', quote: sender }]);
+  }
+  if (rewardMessage) {
+    const brand = looksLikeRewardBrand(sender);
+    const rewardLinkDomains = [...new Set(links
+      .map((link) => registrableDomain(link))
+      .filter((domain): domain is string => domain !== null))];
+    if (brand) {
+      return result('warning', `The sender domain looks like the reward provider ${brand}, but is not its domain.`,
+        [{ label: 'Sender domain', quote: sender }, { label: 'Reward provider', quote: brand }]);
+    }
+    const site = website ? registrableDomain(website) : null;
+    const expectedDomains = rewardLinkDomains.length ? rewardLinkDomains : site ? [site] : [];
+    if (expectedDomains.length && !expectedDomains.includes(sender)) {
+      return result('warning', 'The sender domain does not match the reward link domain.',
+        [{ label: 'Sender domain', quote: sender }, ...expectedDomains.map((domain) => ({ label: 'Reward link domain', quote: domain }))]);
+    }
+    if (!expectedDomains.length) return result('unverified', "Couldn't verify: no reward link domain was found to compare.", [], {
+      whatToDoNow: REWARD_UNVERIFIED_ACTION,
+    });
+    return result('pass', 'The sender domain matches the reward link domain.',
+      [{ label: 'Sender domain', quote: sender }, ...expectedDomains.map((domain) => ({ label: 'Reward link domain', quote: domain }))]);
   }
   if (HIRING_PLATFORM_DOMAINS.has(sender)) {
     const evidence = [{ label: 'Hiring platform sender domain', quote: sender }];
@@ -72,5 +111,5 @@ export function checkSenderDomain(senderDomain: string | null, website: string |
     : 'The sender domain does not match the website domain.', evidence);
 }
 
-export const senderDomain: Check = async ({ info }) =>
-  checkSenderDomain(info.senderDomain, info.website, info.websiteSource);
+export const senderDomain: Check = async ({ info, text }) =>
+  checkSenderDomain(info.senderDomain, info.website, info.websiteSource, isRewardMessage(text), info.links);
