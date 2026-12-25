@@ -295,7 +295,7 @@ describe('4. careers page', () => {
     const out = await createCareersPage(web({}))(ctx(text));
     expect(out.output.outcome).toBe('unverified');
     expect(out.output.summary).toMatch(/reward rather than a job/i);
-    expect(out.output.whatToDoNow).toMatch(/whoever sent the reward/i);
+    expect(out.output.whatToDoNow).toBe(REWARD_NEXT_STEPS[0]);
     expect(out.output.whatToDoNow).not.toMatch(/HR|careers/i);
   });
   it('cannot verify when a readable careers page does not mention it', async () => {
@@ -487,9 +487,16 @@ describe('6. report', () => {
     expect(report.output.nextSteps).toEqual(REWARD_NEXT_STEPS);
     expect(report.output.nextSteps?.join(' ')).not.toMatch(/HR|careers/i);
   });
+  it('keeps no-warning reward action and next steps consistent', () => {
+    const report = combine(steps([ok, unknown, ok, ok]), 'Your gift card reward is ready.');
+    expect(report.verdict).toBe('No warning signs found in the checks that ran');
+    expect(report.output.whatToDoNow).toBe(REWARD_NEXT_STEPS[0]);
+    expect(report.output.nextSteps?.[0]).toBe(REWARD_NEXT_STEPS[0]);
+  });
   it('uses reward-specific advice when a reward message has warnings', () => {
     const report = combine(steps([warn, ok, ok, ok]), 'Claim your gift card reward.');
     expect(report.output.nextSteps?.[0]).toBe(REWARD_WARNING_NEXT_STEP);
+    expect(report.output.whatToDoNow).toBe(REWARD_WARNING_NEXT_STEP);
     expect(report.output.nextSteps?.join(' ')).not.toMatch(/HR|careers/i);
   });
   it('puts the immediate protective action first when any warning exists', () => {

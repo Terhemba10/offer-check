@@ -38,7 +38,9 @@ export function combine(steps: Step[], text = ''): { verdict: Verdict; output: S
       outcome: warnings.length ? 'warning' : verdict === VERDICTS.none ? 'pass' : 'unverified',
       summary: count + gaps + rewardNote,
       missing,
-      ...(missing.length > 0 && {
+      ...(rewardMessage && warnings.length > 0
+        ? { whatToDoNow: REWARD_WARNING_NEXT_STEP }
+        : missing.length > 0 && {
         whatToDoNow: rewardMessage
           ? REWARD_UNVERIFIED_ACTION
           : "Use the employer's official website to contact HR and confirm any unverified role or sender.",
