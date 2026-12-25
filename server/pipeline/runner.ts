@@ -87,13 +87,14 @@ export function createRunner(store: Store, checks: Checks, bus: EventEmitter, op
         const info = extract(run.inputText, {
           senderEmail: run.senderEmail, website: run.website, company: run.company,
         });
+        const senderFoundInMessage = !run.senderEmail && info.senderEmail !== null;
         return {
           output: {
             outcome: 'info',
             summary: [
               `Company: ${info.company ?? 'not found'}`,
               `Job title: ${info.jobTitle ?? 'not found'}`,
-              `Sender domain: ${info.senderDomain ?? 'not given'}`,
+              `Sender domain: ${info.senderDomain ?? 'not given'}${senderFoundInMessage ? ' (sender email found in message)' : ''}`,
               `Website: ${info.website ?? 'not found'}`,
             ].join(' · '),
             extracted: info,

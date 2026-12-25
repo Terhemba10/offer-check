@@ -65,7 +65,7 @@ export function NewCheck() {
       <div className="field">
         <label htmlFor="email">Sender's email address (if you have it)</label>
         <input id="email" type="email" value={fields.senderEmail} onChange={set('senderEmail')}
-          placeholder={found.senderEmail ? `Found: ${found.senderEmail}` : 'name@company.com'} />
+          placeholder={found.senderEmail ? `Found in message: ${found.senderEmail}` : 'name@company.com'} />
       </div>
       <p className="muted field">Check what was found, and type over it if it is wrong.</p>
       <div className="field">

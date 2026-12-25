@@ -30,6 +30,34 @@ describe('1. extract', () => {
     expect(info.moneyRequests).toContain('registration fee');
   });
 
+  it('uses the only non-recipient email in a signature as the sender', () => {
+    const info = extract('Best regards,\nHR Team, hr@qatarairways-careers.com');
+    expect(info.senderEmail).toBe('hr@qatarairways-careers.com');
+    expect(info.senderDomain).toBe('qatarairways-careers.com');
+  });
+
+  it('does not infer a sender when the message contains two distinct emails', () => {
+    const info = extract('To: candidate@example.com\nRegards, hr@qatarairways.com');
+    expect(info.senderEmail).toBeNull();
+    expect(info.senderDomain).toBeNull();
+  });
+
+  it.each([
+    'To: candidate@example.com',
+    'Your email: candidate@example.com',
+    'Use your account candidate@example.com',
+  ])('does not infer a recipient address from: %s', (text) => {
+    const info = extract(text);
+    expect(info.senderEmail).toBeNull();
+    expect(info.senderDomain).toBeNull();
+  });
+
+  it('keeps a user-given sender email ahead of addresses in the message', () => {
+    const info = extract('Regards, hr@qatarairways.com', { senderEmail: 'recruiter@company.com' });
+    expect(info.senderEmail).toBe('recruiter@company.com');
+    expect(info.senderDomain).toBe('company.com');
+  });
+
   it.each([
     ['Job title', 'Data Entry Clerk'],
     ['POSITION', 'Data Entry Clerk'],

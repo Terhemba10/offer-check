@@ -20,6 +20,25 @@ export function normaliseWebsite(value: string): string | null {
 const EMAIL = /[A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,}/gi;
 const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"'()\[\]]+/gi;
 
+function singleNonRecipientEmail(text: string): string | null {
+  const matches = [...text.matchAll(new RegExp(EMAIL.source, 'gi'))];
+  const addresses = [...new Set(matches.map((match) => match[0].toLowerCase()))];
+  if (addresses.length !== 1) return null;
+
+  const address = addresses[0]!;
+  const isRecipient = matches
+    .filter((match) => match[0].toLowerCase() === address)
+    .some((match) => {
+      const index = match.index ?? 0;
+      const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+      const linePrefix = text.slice(lineStart, index);
+      const trimmedPrefix = linePrefix.trim();
+      return /^\s*To\s*:/i.test(linePrefix)
+        || /\byour\s+(?:email|account)(?:\s+address)?(?:\s+is)?\s*:?\s*$/i.test(trimmedPrefix);
+    });
+  return isRecipient ? null : address;
+}
+
 const NAME = String.raw`([A-Z][A-Za-z0-9&'\-]*(?:[ \t]+(?:[A-Z&][A-Za-z0-9&'\-]*|of|and)){0,4})`;
 const COMPANY_PATTERNS = [
   new RegExp(String.raw`(?:^|\n)\s*(?:Company|Employer|Organi[sz]ation)\s*(?:Name)?\s*:\s*${NAME}`),
@@ -90,7 +109,7 @@ export interface Corrections {
 
 export function extract(text: string, given: Corrections = {}): Extracted {
   const fromLine = /(?:^|\n)\s*From\s*:[^\n]*?([A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,})/i.exec(text)?.[1];
-  const senderEmail = (given.senderEmail || fromLine || null)?.toLowerCase() ?? null;
+  const senderEmail = (given.senderEmail || fromLine || singleNonRecipientEmail(text) || null)?.toLowerCase() ?? null;
   const senderDomain = senderEmail?.split('@')[1] ?? null;
 
   const links = [...new Set(
