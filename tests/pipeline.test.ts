@@ -304,9 +304,12 @@ describe('5. red flags', () => {
   });
   it.each([
     'We will never ask you to pay a registration fee.',
+    'We will never ask you to pay an activation fee.',
     'We never ask for fees.',
     'There is no application fee.',
     'We pay $20 per hour and offer a pension.',
+    'We pay QAR 5,000 a month.',
+    'Salary QAR 9,000.',
     'Your salary will be paid to your bank account.',
     'The medical test is paid by the company.',
     'We will send you AED 450 as an allowance.',
@@ -323,6 +326,10 @@ describe('5. red flags', () => {
   ])('does not flag: %s', (text) => expect(findFlags(text)).toEqual([]));
   it.each([
     'Kindly send $200 for your work permit.',
+    'To start work, send 0.002 BTC activation fee to the wallet below. Act now',
+    'Pay a joining fee before starting.',
+    'Send a membership deposit to unlock your account.',
+    'Transfer the release payment to continue.',
     'Buy your laptop from our vendor.',
     'Send a copy of your passport.',
     'Your interview will be on Telegram.',
@@ -344,6 +351,19 @@ describe('5. red flags', () => {
     'Pay for your training before starting.',
     'Pay for your visa before starting.',
   ])('flags: %s', (text) => expect(findFlags(text).length).toBeGreaterThan(0));
+
+  it('flags the decimal BTC activation-fee example as a payment request', () => {
+    const flags = findFlags('To start work, send 0.002 BTC activation fee to the wallet below. Act now');
+    expect(flags.some((flag) => flag.kind === 'payment')).toBe(true);
+  });
+
+  it.each(['QAR', 'SAR', 'KWD', 'BHD', 'OMR', 'BTC', 'ETH'])(
+    'recognizes decimal payment amounts in %s',
+    (currency) => {
+      const flags = findFlags(`Send 0.002 ${currency} for the activation fee.`);
+      expect(flags.some((flag) => flag.kind === 'payment')).toBe(true);
+    },
+  );
 
   it('keeps one money item for overlapping amount and purpose matches in both steps', async () => {
     const text = 'Send AED 450 for the medical test';
