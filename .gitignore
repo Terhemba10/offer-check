@@ -4,3 +4,4 @@ dist/
 .localdb-test/
 .env
 *.log
+zipFile.zip
